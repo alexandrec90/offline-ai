@@ -122,6 +122,20 @@ def test_paths_put_models_and_zips_in_their_subdirs(small_manifest, tmp_path):
     assert PureWindowsPath(remote) == PureWindowsPath(r"C:\offline-ai\cache\llama.zip")
 
 
+def test_the_dataclasses_build_directly_and_answer_queries():
+    host = manifest.Host("pc", "100.0.0.1", 4, 16, 0, "cpu", "pc")
+    model = manifest.Artifact("a", "model", "a.gguf", 1, "", "https://x/a", ("pc",))
+    zip_ = manifest.Artifact(
+        "z", "llama-cpp", "z.zip", 1, "", "https://x/z", ("pc",), build="cpu", version="b1"
+    )
+    role = manifest.Role("r", "pc", "a", 8080)
+    m = manifest.Manifest(r"C:\s", "", {"pc": host}, {"r": role}, ("r",), (model, zip_))
+    assert host.admin_hop == "" and model.subdir == "models" and zip_.subdir == "cache"
+    assert m.for_host("pc") == [model, zip_]
+    assert m.roles_on("pc") == [role] and m.llama_zips("pc") == [zip_]
+    assert m.artifact("z") is zip_
+
+
 def test_this_host_matches_hostnames_case_insensitively(small_manifest):
     assert manifest.this_host(small_manifest, "HUB-PC") == "hub-pc"
     assert manifest.this_host(small_manifest, "stranger") is None

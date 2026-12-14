@@ -99,7 +99,7 @@ def _send_m1(hub, far: FarPC):
 
 def test_send_copies_to_part_then_renames_after_the_hash(hub):
     far = FarPC()
-    result, m = _send_m1(hub, far)
+    result, _m = _send_m1(hub, far)
     assert result.state == distribute.SENT
     scp = next(c for c in far.calls if c[0] == "scp")
     assert scp[-1] == "far-pc:C:/offline-ai/models/m1.gguf.part"
@@ -155,6 +155,13 @@ def cli(hub, monkeypatch):
     return mod
 
 
+def test_build_parser_defaults_to_a_dry_run(cli):
+    args = cli.build_parser().parse_args([])
+    assert (args.go, args.host, args.include_optional) == (False, [], False)
+    args = cli.build_parser().parse_args(["--go", "--host", "far-pc"])
+    assert args.go and args.host == ["far-pc"]
+
+
 def test_target_hosts_excludes_the_hub_and_needs_one(cli):
     m = manifest.parse(manifest_data())
     assert cli.target_hosts(m, [], "hub-pc") == ["far-pc"]
@@ -175,8 +182,7 @@ def test_cli_dry_run_sends_nothing(cli, monkeypatch, capsys):
     assert json.loads(cli.LOG.read_text(encoding="utf-8"))["action"] == "plan"
 
 
-def test_cli_go_sends_and_reports(cli, hub, monkeypatch):
-    m, root = hub
+def test_cli_go_sends_and_reports(cli, monkeypatch):
     real_plan = distribute.plan
     monkeypatch.setattr(
         distribute, "plan", lambda mm, hosts, r, opt: real_plan(mm, hosts, r, opt, FarPC())

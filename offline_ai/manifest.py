@@ -218,7 +218,7 @@ def _parse_role(name: str, table: dict[str, Any]) -> Role:
     )
 
 
-def _cross_check(m: Manifest) -> None:
+def _check_artifacts(m: Manifest) -> None:
     ids = [a.id for a in m.artifacts]
     dupes = sorted({i for i in ids if ids.count(i) > 1})
     if dupes:
@@ -227,19 +227,26 @@ def _cross_check(m: Manifest) -> None:
         for host in art.hosts:
             if host not in m.hosts:
                 raise ManifestError(f"artifact {art.id!r}: unknown host {host!r}")
+
+
+def _check_role(m: Manifest, role: Role) -> None:
+    where = f"roles.{role.name}"
+    if role.host not in m.hosts:
+        raise ManifestError(f"{where}: unknown host {role.host!r}")
+    model = next((a for a in m.artifacts if a.id == role.model), None)
+    if model is None or model.kind != "model":
+        raise ManifestError(f"{where}: {role.model!r} is not a model artifact")
+    if role.host not in model.hosts:
+        raise ManifestError(f"{where}: model {role.model!r} is not stored on {role.host!r}")
+    if m.hosts[role.host].build == "none":
+        raise ManifestError(f"{where}: host {role.host!r} serves nothing")
+
+
+def _cross_check(m: Manifest) -> None:
+    _check_artifacts(m)
     seen_ports: dict[tuple[str, int], str] = {}
     for role in m.roles.values():
-        if role.host not in m.hosts:
-            raise ManifestError(f"roles.{role.name}: unknown host {role.host!r}")
-        art = next((a for a in m.artifacts if a.id == role.model), None)
-        if art is None or art.kind != "model":
-            raise ManifestError(f"roles.{role.name}: {role.model!r} is not a model artifact")
-        if role.host not in art.hosts:
-            raise ManifestError(
-                f"roles.{role.name}: model {role.model!r} is not stored on {role.host!r}"
-            )
-        if m.hosts[role.host].build == "none":
-            raise ManifestError(f"roles.{role.name}: host {role.host!r} serves nothing")
+        _check_role(m, role)
         key = (role.host, role.port)
         if key in seen_ports:
             raise ManifestError(

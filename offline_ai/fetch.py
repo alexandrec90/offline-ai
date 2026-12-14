@@ -129,7 +129,7 @@ def format_plan(items: Sequence[PlanItem], mbps: float) -> str:
     total = sum(it.need_bytes for it in items)
     rows.append(("TOTAL", "", "", "", human_bytes(total), eta(total, mbps)))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
-    return "\n".join("  ".join(c.ljust(w) for c, w in zip(r, widths)) for r in rows)
+    return "\n".join("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)) for r in rows)
 
 
 def parse_window(spec: str) -> tuple[dtime, dtime]:
@@ -177,7 +177,7 @@ def busy_with(yield_to: Sequence[str], tasklist: Callable[[], str]) -> str | Non
 
 def windows_tasklist() -> str:
     try:
-        return subprocess.run(  # noqa: S603 - fixed argv, no input reaches it
+        return subprocess.run(
             ["tasklist", "/FO", "CSV", "/NH"],  # noqa: S607 - Windows' own tasklist, on PATH
             capture_output=True,
             text=True,

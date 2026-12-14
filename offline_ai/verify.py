@@ -88,9 +88,9 @@ def check_remote(
     try:
         data = remote.run_ps(rt, remote_script(paths, quick), SSH_TIMEOUT, runner)
     except remote.RemoteError as exc:
-        return [Check(a.id, p, UNREACHABLE, 0, a.size, str(exc)) for a, p in zip(artifacts, paths)]
+        return [Check(a.id, p, UNREACHABLE, 0, a.size, str(exc)) for a, p in zip(artifacts, paths, strict=True)]
     found = data if isinstance(data, dict) else {}
-    return [judge_remote(a, p, found.get(p), quick) for a, p in zip(artifacts, paths)]
+    return [judge_remote(a, p, found.get(p), quick) for a, p in zip(artifacts, paths, strict=True)]
 
 
 def format_checks(rows: Sequence[tuple[str, Check]]) -> str:
@@ -98,7 +98,7 @@ def format_checks(rows: Sequence[tuple[str, Check]]) -> str:
     table += [(h, c.artifact_id, c.state, c.detail) for h, c in rows]
     widths = [max(len(r[i]) for r in table) for i in range(3)]
     return "\n".join(
-        "  ".join(cell.ljust(w) for cell, w in zip(r[:3], widths)) + "  " + r[3] for r in table
+        "  ".join(cell.ljust(w) for cell, w in zip(r[:3], widths, strict=True)) + "  " + r[3] for r in table
     )
 
 

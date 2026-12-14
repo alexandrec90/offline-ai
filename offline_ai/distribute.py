@@ -68,7 +68,7 @@ def plan(
     for host in hosts:
         arts = manifest.for_host(host, include_optional)
         remote_checks = verify.check_remote(manifest, host, arts, quick=True, runner=runner)
-        for art, rc in zip(arts, remote_checks):
+        for art, rc in zip(arts, remote_checks, strict=True):
             transfers.append(Transfer(host, art, rc, integrity.check(art, root, cache)))
     if root.exists():
         integrity.save_cache(root, cache)
@@ -141,4 +141,4 @@ def format_plan(transfers: Sequence[Transfer]) -> str:
         for t in transfers
     ]
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
-    return "\n".join("  ".join(c.ljust(w) for c, w in zip(r, widths)) for r in rows)
+    return "\n".join("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)) for r in rows)
