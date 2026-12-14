@@ -34,8 +34,15 @@ DOWN_SECONDS = 15.0
 CONNECT_TIMEOUT = 3.0
 READ_TIMEOUT = 900.0  # a long generation on the CPU fallback
 HOP_HEADERS = {
-    "connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer",
-    "upgrade", "host", "content-length",
+    "connection",
+    "keep-alive",
+    "proxy-connection",
+    "transfer-encoding",
+    "te",
+    "trailer",
+    "upgrade",
+    "host",
+    "content-length",
 }
 RETRY_STATUSES = {502, 503, 504}
 
@@ -81,7 +88,12 @@ class Pool:
         now = self.clock()
         with self.lock:
             return [
-                {"name": b.name, "url": b.url, "up": b.down_until <= now, "last_error": b.last_error}
+                {
+                    "name": b.name,
+                    "url": b.url,
+                    "up": b.down_until <= now,
+                    "last_error": b.last_error,
+                }
                 for b in self.backends
             ]
 

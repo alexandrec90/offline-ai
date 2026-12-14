@@ -26,7 +26,9 @@ def test_copy_local_writes_a_config_the_router_loads(real, tmp_path):
     assert [p.name for p in written] == ["router.py", "router.json"]
     listen, port, backends = router.load_config(tmp_path / "run" / "router.json")
     assert (listen, port, [b.name for b in backends]) == ("127.0.0.1", 8090, ["main", "fallback"])
-    assert "Self-contained on purpose" in (tmp_path / "run" / "router.py").read_text(encoding="utf-8")
+    assert "Self-contained on purpose" in (tmp_path / "run" / "router.py").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_router_imports_nothing_from_this_repo():

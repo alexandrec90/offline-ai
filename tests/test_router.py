@@ -90,8 +90,10 @@ def call(port: int, method: str = "POST", path: str = "/v1/messages", body: byte
 
 def test_forwards_path_and_body_to_the_first_backend(serve):
     main = fake_backend("main")
-    port, _ = start_router(serve, [router.Backend("main", backend_url(serve, main)),
-                                   router.Backend("fallback", dead_url())])
+    port, _ = start_router(
+        serve,
+        [router.Backend("main", backend_url(serve, main)), router.Backend("fallback", dead_url())],
+    )
     resp, data = call(port, body=b'{"model":"x"}')
     assert resp.status == 200 and json.loads(data) == {"from": "main"}
     assert resp.getheader("X-Offline-AI-Backend") == "main"
@@ -99,10 +101,13 @@ def test_forwards_path_and_body_to_the_first_backend(serve):
 
 
 def test_a_refusing_backend_falls_through_and_is_marked_down(serve):
-    port, pool = start_router(serve, [
-        router.Backend("main", dead_url()),
-        router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
-    ])
+    port, pool = start_router(
+        serve,
+        [
+            router.Backend("main", dead_url()),
+            router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
+        ],
+    )
     resp, data = call(port)
     assert json.loads(data) == {"from": "fallback"}
     status = {b["name"]: b for b in pool.status()}
@@ -111,17 +116,21 @@ def test_a_refusing_backend_falls_through_and_is_marked_down(serve):
 
 
 def test_a_loading_backend_503_falls_through(serve):
-    port, _ = start_router(serve, [
-        router.Backend("main", backend_url(serve, fake_backend("main", status=503))),
-        router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
-    ])
+    port, _ = start_router(
+        serve,
+        [
+            router.Backend("main", backend_url(serve, fake_backend("main", status=503))),
+            router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
+        ],
+    )
     resp, data = call(port)
     assert resp.getheader("X-Offline-AI-Backend") == "fallback"
 
 
 def test_nothing_up_is_a_502_naming_what_was_tried(serve):
-    port, _ = start_router(serve, [router.Backend("main", dead_url()),
-                                   router.Backend("fallback", dead_url())])
+    port, _ = start_router(
+        serve, [router.Backend("main", dead_url()), router.Backend("fallback", dead_url())]
+    )
     resp, data = call(port)
     body = json.loads(data)
     assert resp.status == 502 and len(body["tried"]) == 2
@@ -129,9 +138,9 @@ def test_nothing_up_is_a_502_naming_what_was_tried(serve):
 
 def test_server_sent_events_stream_through_chunked(serve):
     events = [b"data: one\n\n", b"data: two\n\n"]
-    port, _ = start_router(serve, [
-        router.Backend("main", backend_url(serve, fake_backend("main", chunks=events)))
-    ])
+    port, _ = start_router(
+        serve, [router.Backend("main", backend_url(serve, fake_backend("main", chunks=events)))]
+    )
     resp, data = call(port)
     assert resp.getheader("Transfer-Encoding") == "chunked"
     assert data == b"".join(events)
@@ -158,8 +167,15 @@ def test_pool_order_retries_a_down_backend_after_the_hold():
 
 def test_backend_host_port_and_forward_headers():
     assert router.Backend("m", "http://100.1.2.3:8080").host_port == ("100.1.2.3", 8080)
-    kept = router.forward_headers([("Host", "a"), ("Content-Type", "j"), ("Connection", "close"),
-                                   ("Transfer-Encoding", "chunked"), ("x-api-key", "k")])
+    kept = router.forward_headers(
+        [
+            ("Host", "a"),
+            ("Content-Type", "j"),
+            ("Connection", "close"),
+            ("Transfer-Encoding", "chunked"),
+            ("x-api-key", "k"),
+        ]
+    )
     assert kept == [("Content-Type", "j"), ("x-api-key", "k")]
 
 
@@ -219,11 +235,15 @@ def test_install_on_another_pc_copies_both_files_then_registers(cli, real):
     out = cli.install_one(real, "alex-pc", "desktop-ml5f3pj", fake)
     assert out["registered"] == "offline-ai-router"
     scps = [c for c in fake.calls if c[0] == "scp"]
-    assert [c[-1] for c in scps] == ["alex-pc:C:/offline-ai/run/router.py",
-                                     "alex-pc:C:/offline-ai/run/router.json"]
+    assert [c[-1] for c in scps] == [
+        "alex-pc:C:/offline-ai/run/router.py",
+        "alex-pc:C:/offline-ai/run/router.json",
+    ]
 
 
-def test_install_here_copies_locally_and_registers_through_the_hop(cli, real, tmp_path, monkeypatch):
+def test_install_here_copies_locally_and_registers_through_the_hop(
+    cli, real, tmp_path, monkeypatch
+):
     monkeypatch.setattr(router_deploy, "run_dir", lambda m: str(tmp_path / "run"))
     fake = FakeClient()
     cli.install_one(real, "desktop-ml5f3pj", "desktop-ml5f3pj", fake)
@@ -254,7 +274,9 @@ def test_main_plan_and_unknown_client(cli, capsys):
 
 
 def test_main_action_writes_results(cli, monkeypatch):
-    monkeypatch.setattr(cli, "act", lambda m, a, hosts, here: [{"host": "alex-pc", "result": {"running": True}}])
+    monkeypatch.setattr(
+        cli, "act", lambda m, a, hosts, here: [{"host": "alex-pc", "result": {"running": True}}]
+    )
     assert cli.main(["status"]) == 0
     assert json.loads(cli.LOG.read_text(encoding="utf-8"))["ok"] is True
 
