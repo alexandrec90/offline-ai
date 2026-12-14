@@ -13,7 +13,8 @@
 - [x] `models.toml` manifest, `scripts/fetch.py` (dry run by default, resumable), `scripts/verify.py`
 - [x] `scripts/distribute.py`: hub -> each PC's store over the LAN
 - [ ] Mirror the hub store to the SeaweedFS pool as a second source
-- [ ] llama.cpp install from the cached zip, `llama-server` per role as a scheduled task on the Tailscale IP
+- [x] llama.cpp install from the cached zip, `llama-server` per role as a scheduled task on the Tailscale IP
+- [ ] Once weights are fetched: measure main's tokens/s and tune `fit_target_mib` / `ctx`
 - [ ] Client config: OpenCode, Aider, Continue; Claude Code profile and its limits
 - [ ] Offline supplies (design + dry run): pip/npm mirrors, git bare mirrors, Kiwix/DevDocs, installer cache
 - [ ] `scripts/healthcheck.py` with the network off

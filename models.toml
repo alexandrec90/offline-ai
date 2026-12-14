@@ -70,25 +70,58 @@ ssh = "alex-pc"
 [roles]
 fallback_order = ["main", "fallback"]
 
+# Server settings, one table per role (offline_ai/serve.py turns them into llama-server
+# flags). Every server listens on its host's Tailscale IP only. `yield_to` stops the
+# server while that program runs and restarts it after; clients fall through to the
+# next role in `fallback_order` meanwhile.
+
 [roles.main]
 host = "desktop-ml5f3pj"
 model = "qwen3-coder-30b-a3b"
 port = 8080
+ctx = 32768
+threads = 6
+# llama.cpp's --fit (on by default) places as many layers and MoE experts on the GPU as
+# fit, leaving this much VRAM free: three displays and the desktop need it.
+fit_target_mib = 1536
+priority = "BelowNormal"       # the daily-use PC: generation must not make it stutter
+yield_to = ["D2R.exe"]         # the game needs the VRAM and the CPU
+args = [
+  "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
+  "--parallel", "1",
+  # Qwen3-Coder's recommended sampling.
+  "--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05",
+]
 
 [roles.fallback]
 host = "desktop-900mt6f"
 model = "qwen2.5-coder-7b"
 port = 8081
+ctx = 16384
+threads = 4
+args = [
+  "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
+  "--parallel", "1",
+  "--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05",
+]
 
 [roles.autocomplete]
 host = "desktop-b9fc8vp"
 model = "qwen2.5-coder-1.5b"
 port = 8012
+ctx = 8192
+threads = 4
+# FIM settings from llama.vscode: one slot, a big batch, KV reuse across keystrokes.
+args = ["--parallel", "1", "--batch-size", "1024", "--ubatch-size", "1024", "--cache-reuse", "256"]
 
 [roles.embed]
 host = "desktop-b9fc8vp"
 model = "qwen3-embedding-0.6b"
 port = 8013
+ctx = 8192
+threads = 2
+priority = "BelowNormal"       # indexing must not slow autocomplete on the same CPU
+args = ["--embedding", "--pooling", "last", "--batch-size", "8192", "--ubatch-size", "8192"]
 
 # ---------------------------------------------------------------------------------------
 # Artifacts: every large file the system needs. `hosts` is where a copy must live.
@@ -192,6 +225,8 @@ hosts = ["desktop-b9fc8vp"]
 [[artifact]]
 id = "llama-cpp-cuda"
 kind = "llama-cpp"
+build = "cuda"
+version = "b13269"
 file = "llama-b13269-bin-win-cuda-13.5-x64.zip"
 size = 249168114
 sha256 = "7a5ccd3a7567f2d49ba5d9bc312e6a170e07185bf3ca5afd9001f863e8471772"
@@ -202,6 +237,8 @@ hosts = ["desktop-ml5f3pj"]
 [[artifact]]
 id = "llama-cpp-cudart"
 kind = "llama-cpp"
+build = "cuda"
+version = "b13269"
 file = "cudart-llama-bin-win-cuda-13.5-x64.zip"
 size = 426314199
 sha256 = "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
@@ -212,6 +249,8 @@ hosts = ["desktop-ml5f3pj"]
 [[artifact]]
 id = "llama-cpp-cpu"
 kind = "llama-cpp"
+build = "cpu"
+version = "b13269"
 file = "llama-b13269-bin-win-cpu-x64.zip"
 size = 27236400
 sha256 = "a3e2427a5b3ad338328836e5a1567b3b93a0ac03a80551a3dc129255c45e5a8a"
