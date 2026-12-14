@@ -1,0 +1,9 @@
+# Generated from models.toml by scripts/clients.py: edit models.toml, then re-render.
+model: "openai/main"
+weak-model: "openai/main"
+openai-api-base: "http://127.0.0.1:8090/v1"
+openai-api-key: "offline"
+check-update: false
+analytics-disable: true
+show-release-notes: false
+show-model-warnings: false

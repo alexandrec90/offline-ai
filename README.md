@@ -50,8 +50,6 @@ Planned, one PR each:
 
 ```text
 pool mirror              copy the hub store to the SeaweedFS pool as a second source
-clients/                 OpenCode / Aider / Continue config generated from models.toml
-                         plus a Claude Code profile (ANTHROPIC_BASE_URL -> llama-server /v1/messages)
 scripts/mirror_*.py      pip / npm / git / docs / installer mirrors (design + dry run)
 scripts/healthcheck.py   with the network off: the model answers, a client connects, a mirror installs
 RUNBOOK.md               bringing it all up with no internet and no Claude
@@ -83,7 +81,7 @@ python scripts/serve.py status
 | Role | URL | Notes |
 | --- | --- | --- |
 | main | http://100.100.229.119:8080 | `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
-| fallback | http://100.85.216.78:8081 | CPU, 16k context |
+| fallback | http://100.85.216.78:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
 | autocomplete | http://100.76.121.58:8012 | FIM, `/infill` |
 | embed | http://100.76.121.58:8013 | `/v1/embeddings` |
 
@@ -97,6 +95,41 @@ Each server speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthro
 (`/v1/messages`), and serves a web chat UI at its root. Logs:
 `C:\offline-ai\logs\<role>.log` (the previous run in `.log.1`) and `<role>.events.log`
 (starts, exits, yields).
+
+## Coding clients
+
+`clients/` holds each tool's config, generated from `models.toml`
+(`python scripts/clients.py render`; a test fails when they drift). Chat goes through
+the router; autocomplete and embeddings go straight to b9fc8vp.
+
+| Tool | File | Where it goes |
+| --- | --- | --- |
+| Claude Code | `claude-code/settings.json` | a profile only: `claude --settings C:\offline-ai\clients\claude-code\settings.json` |
+| OpenCode | `opencode/opencode.json` | `~/.config/opencode/opencode.json` |
+| Aider | `aider/.aider.conf.yml`, `.aider.model.metadata.json` | `~/` |
+| Continue | `continue/config.yaml` | `~/.continue/config.yaml` |
+
+`python scripts/clients.py install` copies them to `C:\offline-ai\clients` on each
+client PC, and to each tool's own path **only where that tool has no config yet**; one
+that exists is reported as kept, never overwritten. Results: `logs/clients.json`.
+
+**Claude Code against a local model: what to expect.** llama-server answers
+`/v1/messages` itself, so no protocol proxy is needed, but:
+
+- Every model name (Opus, Sonnet, Haiku, the background model) maps to `main`; there
+  is one model, and `/model` changes nothing.
+- 32k context, against the 200k Claude Code is written for. Its system prompt and tool
+  definitions take a large share, so auto-compaction comes early and often.
+- Tool use is as good as Qwen3-Coder-30B-A3B's, which is far from Claude's: expect
+  malformed tool calls and loops on long multi-step tasks. Keep tasks small.
+- No web search or web fetch (no internet anyway), no image input, no extended
+  thinking, no prompt caching across requests beyond llama-server's own slot reuse.
+- Speed: about 15-25 tokens/s on ML5F3PJ, single digits on the 900mt6f fallback, and a
+  long first wait while a large prompt is processed.
+- Plain `claude` is untouched and still talks to Anthropic when the internet is up.
+
+OpenCode needs the npm package `@ai-sdk/openai-compatible` on first run: it comes
+from the offline npm mirror (planned).
 
 The default set is about 21 GB (6 h at 8 Mbps). `--include-optional` adds 31 GB.
 A run interrupted for any reason resumes its `.part` file. Results go to
