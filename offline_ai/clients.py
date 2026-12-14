@@ -24,7 +24,7 @@ from typing import Any
 from offline_ai import remote
 from offline_ai.manifest import Manifest
 
-API_KEY = "offline"  # llama-server has no key; clients insist on a non-empty one
+API_KEY = "offline"  # pragma: allowlist secret - llama-server has no key; clients need one
 MAX_OUTPUT = 8192
 
 

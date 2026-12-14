@@ -59,7 +59,7 @@ def test_manifest_refuses_an_unknown_client():
 
     data = manifest_data()
     data["clients"] = {"hosts": ["ghost"]}
-    with pytest.raises(manifest.ManifestError, match="clients.hosts"):
+    with pytest.raises(manifest.ManifestError, match=r"clients\.hosts"):
         manifest.parse(data)
     data["clients"] = {"hosts": ["far-pc"], "router_port": 9000}
     m = manifest.parse(data)
