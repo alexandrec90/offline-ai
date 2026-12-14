@@ -124,6 +124,14 @@ priority = "BelowNormal"       # indexing must not slow autocomplete on the same
 args = ["--embedding", "--pooling", "last", "--batch-size", "8192", "--ubatch-size", "8192"]
 
 # ---------------------------------------------------------------------------------------
+# Clients: the PCs a person codes on. Each runs the failover router on 127.0.0.1, so
+# every tool has one URL and falls from `main` to `fallback` by itself.
+# ---------------------------------------------------------------------------------------
+[clients]
+hosts = ["desktop-ml5f3pj", "alex-pc"]
+router_port = 8090
+
+# ---------------------------------------------------------------------------------------
 # Artifacts: every large file the system needs. `hosts` is where a copy must live.
 # `optional = true` is fetched only with --include-optional: alternates kept on file so
 # switching needs no research, not downloads anyone asked for.

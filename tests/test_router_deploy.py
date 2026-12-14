@@ -1,0 +1,64 @@
+"""`offline_ai.router_deploy`: the router's config and the logon-task scripts."""
+
+from __future__ import annotations
+
+import pytest
+
+from offline_ai import manifest, remote, router, router_deploy
+
+
+@pytest.fixture(scope="module")
+def real():
+    return manifest.load()
+
+
+def test_router_config_lists_backends_in_fallback_order(real):
+    cfg = router_deploy.router_config(real)
+    assert cfg["listen"] == "127.0.0.1" and cfg["port"] == 8090
+    assert cfg["backends"] == [
+        {"name": "main", "url": "http://100.100.229.119:8080"},
+        {"name": "fallback", "url": "http://100.85.216.78:8081"},
+    ]
+
+
+def test_copy_local_writes_a_config_the_router_loads(real, tmp_path):
+    written = router_deploy.copy_local(real, tmp_path / "run")
+    assert [p.name for p in written] == ["router.py", "router.json"]
+    listen, port, backends = router.load_config(tmp_path / "run" / "router.json")
+    assert (listen, port, [b.name for b in backends]) == ("127.0.0.1", 8090, ["main", "fallback"])
+    assert "Self-contained on purpose" in (tmp_path / "run" / "router.py").read_text(encoding="utf-8")
+
+
+def test_the_router_imports_nothing_from_this_repo():
+    source = router_deploy.ROUTER_SOURCE.read_text(encoding="utf-8")
+    assert "offline_ai" not in source.split('"""', 2)[2], "router.py must stay one portable file"
+
+
+def test_register_script_uses_pythonw_at_logon_with_battery_flags(real):
+    script = router_deploy.register_script(real)
+    assert "pythonw.exe" in script and "-AtLogOn -User $env:USERNAME" in script
+    assert "-LogonType Interactive" in script
+    assert "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries" in script
+    assert r"C:\offline-ai\run\router.py" in script and "offline-ai-router" in script
+    rt = remote.route(real, "desktop-ml5f3pj", "desktop-ml5f3pj")
+    assert len(rt.argv(remote.ps_command(script))[-1]) < 32_000
+
+
+def test_status_and_mkdir_scripts(real):
+    assert "http://127.0.0.1:8090/router/status" in router_deploy.status_script(real)
+    assert "running=$false" in router_deploy.status_script(real)
+    assert "New-Item -ItemType Directory" in router_deploy.mkdir_script(r"C:\x")
+    assert router_deploy.run_dir(real) == r"C:\offline-ai\run"
+    assert router_deploy.router_url(real) == "http://127.0.0.1:8090"
+
+
+def test_manifest_refuses_an_unknown_client():
+    from conftest import manifest_data
+
+    data = manifest_data()
+    data["clients"] = {"hosts": ["ghost"]}
+    with pytest.raises(manifest.ManifestError, match="clients.hosts"):
+        manifest.parse(data)
+    data["clients"] = {"hosts": ["far-pc"], "router_port": 9000}
+    m = manifest.parse(data)
+    assert m.clients == ("far-pc",) and m.router_port == 9000
