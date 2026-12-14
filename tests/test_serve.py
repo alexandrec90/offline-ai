@@ -168,6 +168,14 @@ def cli(tmp_path, monkeypatch):
     return mod
 
 
+def test_build_parser_defaults_to_plan_and_knows_every_action(cli):
+    assert cli.build_parser().parse_args([]).action == "plan"
+    for action in ("install", "register", *serve.ACTIONS):
+        assert cli.build_parser().parse_args([action]).action == action
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["explode"])
+
+
 def test_pick_roles(cli, real):
     assert {r.name for r in cli.pick_roles(real, [], ["desktop-b9fc8vp"])} == {
         "autocomplete",

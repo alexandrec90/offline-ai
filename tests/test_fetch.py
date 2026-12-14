@@ -91,6 +91,16 @@ def test_plan_counts_only_missing_bytes(small_manifest, tmp_path, m1):
     assert "partial" in text and "TOTAL" in text and "eta@8Mbps" in text
 
 
+def test_plan_item_need_bytes(m1):
+    def item(state, have):
+        return fetch.PlanItem(m1, integrity.Check("m1", "p", state, have, m1.size))
+
+    assert item(integrity.OK, m1.size).need_bytes == 0
+    assert item(integrity.PARTIAL, 10).need_bytes == m1.size - 10
+    assert item(integrity.MISSING, 0).need_bytes == m1.size
+    assert item(integrity.BAD_HASH, m1.size).need_bytes == m1.size
+
+
 def test_human_bytes_and_eta():
     assert fetch.human_bytes(999) == "999 B"
     assert fetch.human_bytes(13_806_312_608) == "13.8 GB"
@@ -236,7 +246,7 @@ def test_short_body_fails_and_keeps_the_part_for_resume(tmp_path, m1):
 
 def test_network_errors_become_outcomes_not_exceptions(tmp_path, m1):
     def http_404(url, start):
-        raise urllib.error.HTTPError(url, 404, "nf", {}, None)  # type: ignore[arg-type]  # stub headers
+        raise urllib.error.HTTPError(url, 404, "nf", {}, None)
 
     def unreachable(url, start):
         raise urllib.error.URLError("no route")
@@ -432,6 +442,36 @@ def test_cli_schedule_registers_the_task(cli, monkeypatch):
     assert mod.main(["--manifest", str(path), "--schedule", "01:30", "--host", "far-pc"]) == 0
     tr = calls[0][calls[0].index("/TR") + 1]
     assert "--window 01:00-07:00" in tr and "--host far-pc" in tr
+
+
+def test_cli_bad_window_is_a_logged_error_not_a_traceback(cli):
+    """Regression: --window was parsed outside the try, so a typo crashed the run."""
+    mod, path = cli
+    assert mod.main(["--manifest", str(path), "--go", "--window", "1am-7am"]) == 2
+    assert "HH:MM-HH:MM" in json.loads(mod.LOG.read_text(encoding="utf-8"))["error"]
+
+
+def test_check_hosts_names_the_unknown_one(cli, small_manifest):
+    mod, _ = cli
+    mod.check_hosts(small_manifest, ["hub-pc"])
+    with pytest.raises(fetch.FetchError, match="'ghost'"):
+        mod.check_hosts(small_manifest, ["hub-pc", "ghost"])
+
+
+def test_schedule_defaults_the_window(cli, monkeypatch):
+    mod, _ = cli
+    calls = []
+
+    class Done:
+        returncode = 5
+        stdout = ""
+        stderr = "ERROR: access denied"
+
+    monkeypatch.setattr(mod.subprocess, "run", lambda argv, **k: calls.append(argv) or Done())
+    args = mod.build_parser().parse_args(["--schedule", "02:00"])
+    assert mod.schedule(args) == 5
+    assert "--window 01:00-07:00" in calls[0][calls[0].index("/TR") + 1]
+    assert "access denied" in json.loads(mod.LOG.read_text(encoding="utf-8"))["output"]
 
 
 def test_write_log_creates_logs_and_overwrites(cli):

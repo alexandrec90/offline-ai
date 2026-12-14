@@ -86,40 +86,49 @@ def write_log(payload: dict) -> None:
     LOG.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def check_hosts(m: manifest.Manifest, hosts: list[str]) -> None:
+    unknown = [h for h in hosts if h not in m.hosts]
+    if unknown:
+        raise fetch.FetchError(f"unknown host {unknown[0]!r}; known: {', '.join(m.hosts)}")
+
+
+def schedule(args: argparse.Namespace) -> int:
+    """Register the nightly task that repeats this call with --go."""
+    argv_task = fetch.schtasks_argv(
+        sys.executable,
+        str(Path(__file__).resolve()),
+        args.schedule,
+        args.window or "01:00-07:00",
+        args.max_mbps,
+        schedule_extra(args),
+    )
+    proc = subprocess.run(argv_task, capture_output=True, text=True, check=False)
+    write_log(
+        {
+            "action": "schedule",
+            "argv": argv_task,
+            "exit": proc.returncode,
+            "output": proc.stdout + proc.stderr,
+        }
+    )
+    print(f"schedule {fetch.TASK_NAME}: exit {proc.returncode}; see {LOG}")
+    return proc.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         m = manifest.load(args.manifest)
         hosts = args.host or list(m.hosts)
-        for host in hosts:
-            if host not in m.hosts:
-                raise fetch.FetchError(f"unknown host {host!r}; known: {', '.join(m.hosts)}")
+        check_hosts(m, hosts)
+        window = fetch.parse_window(args.window) if args.window else None
         if args.schedule:
-            window = args.window or "01:00-07:00"
-            argv_task = fetch.schtasks_argv(
-                sys.executable,
-                str(Path(__file__).resolve()),
-                args.schedule,
-                window,
-                args.max_mbps,
-                schedule_extra(args),
-            )
-            proc = subprocess.run(argv_task, capture_output=True, text=True, check=False)
-            write_log(
-                {
-                    "action": "schedule",
-                    "argv": argv_task,
-                    "exit": proc.returncode,
-                    "output": proc.stdout + proc.stderr,
-                }
-            )
-            print(f"schedule {fetch.TASK_NAME}: exit {proc.returncode}; see {LOG}")
-            return proc.returncode
+            return schedule(args)
         root = manifest.store_root(m)
         selected = fetch.select(m, hosts, args.id, args.include_optional)
         cache = integrity.load_cache(root)
         items = fetch.plan(selected, root, cache)
-    except (manifest.ManifestError, fetch.FetchError, OSError) as exc:
+    except (manifest.ManifestError, fetch.FetchError, OSError, ValueError) as exc:
         write_log({"action": "error", "error": str(exc)})
         print(f"fetch: {exc}; see {LOG}", file=sys.stderr)
         return 2
@@ -131,11 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"\ndry run: nothing downloaded. Add --go to fetch. Plan in {LOG}")
         return 0
-    gate = fetch.Gate(
-        max_mbps=args.max_mbps,
-        window=fetch.parse_window(args.window) if args.window else None,
-        yield_to=yield_list(args),
-    )
+    gate = fetch.Gate(max_mbps=args.max_mbps, window=window, yield_to=yield_list(args))
     outcomes = fetch.run(items, root, gate, cache=cache)
     integrity.save_cache(root, cache)
     failed = [o for o in outcomes if o.state == fetch.FAILED]
