@@ -84,6 +84,8 @@ class Manifest:
     roles: dict[str, Role]
     fallback_order: tuple[str, ...]
     artifacts: tuple[Artifact, ...] = field(default_factory=tuple)
+    clients: tuple[str, ...] = ()  # PCs a person codes on: they run the router
+    router_port: int = 8090
 
     def artifact(self, artifact_id: str) -> Artifact:
         for art in self.artifacts:
@@ -274,7 +276,12 @@ def parse(data: dict) -> Manifest:
         roles=roles,
         fallback_order=order,
         artifacts=artifacts,
+        clients=tuple(str(h) for h in data.get("clients", {}).get("hosts", ())),
+        router_port=int(data.get("clients", {}).get("router_port", 8090)),
     )
+    unknown = [h for h in manifest.clients if h not in manifest.hosts]
+    if unknown:
+        raise ManifestError(f"clients.hosts: unknown host(s) {unknown}")
     _cross_check(manifest)
     _check_llama(manifest)
     return manifest

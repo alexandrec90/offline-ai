@@ -35,11 +35,14 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   remote.py              SSH + encoded PowerShell to any PC; admin on this PC via a hop
   distribute.py          hub -> each PC over the LAN, hashed on arrival
   serve.py               llama-server flags per role; install / launcher / task / firewall PowerShell
+  router.py              one-file stdlib failover proxy, copied to each client PC
+  router_deploy.py       router.json from models.toml; the logon-task PowerShell
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
   distribute.py          dry run by default; --go copies what each PC lacks
   serve.py               plan | install | register | start | stop | status | remove
+  router.py              plan | install | status (the router on each client PC)
 tests/                   pytest, one file per module
 ```
 
@@ -84,7 +87,13 @@ python scripts/serve.py status
 | autocomplete | http://100.76.121.58:8012 | FIM, `/infill` |
 | embed | http://100.76.121.58:8013 | `/v1/embeddings` |
 
-Each speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthropic API
+**Clients use one URL: `http://127.0.0.1:8090`**, the failover router on each client
+PC (ML5F3PJ, alex-pc; `[clients]` in `models.toml`). It sends each request to `main`,
+or to `fallback` when `main` refuses, times out or is still loading (503), and holds a
+failed server off for 15 s. It streams responses through and reports itself at
+`/router/status`. It runs from a logon task with `pythonw`: `python scripts/router.py install`.
+
+Each server speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthropic API
 (`/v1/messages`), and serves a web chat UI at its root. Logs:
 `C:\offline-ai\logs\<role>.log` (the previous run in `.log.1`) and `<role>.events.log`
 (starts, exits, yields).
