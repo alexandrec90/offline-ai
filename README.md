@@ -1,56 +1,83 @@
 # Offline Ai
 
-Offline local coding AI for the four home PCs: llama.cpp server, model manifest, coding-agent config, offline mirrors
+A local coding AI that keeps working with no internet, no Anthropic and no GitHub,
+reproducible on any of the four home PCs: llama.cpp servers, a pinned model manifest,
+coding-agent client config, and offline mirrors.
 
-Generated from [devkit](https://github.com/alexandrec90/devkit)'s project
-template. The agent harness in `scripts/hooks/` is vendored from there — see
-`CLAUDE.md`, "Vendored agent harness".
+**Nothing large is downloaded implicitly.** Every download is the explicit, resumable
+`scripts/fetch.py --go` (a dry run without it), which can be capped, confined to a night
+window, and pauses while D2R runs.
 
-## Quick start
+## Who does what
 
-```bash
-cp .env.example .env          # then fill in the placeholders
-uv sync --all-extras          # creates .venv from the committed uv.lock
-# no uv? pip install -e ".[dev]" works, but resolves fresh instead of from the lock
-pytest
-```
+| PC | Hardware | Role | Model |
+| --- | --- | --- | --- |
+| desktop-ml5f3pj | i5-10400, 16 GB, RTX 3060 Ti 8 GB | `main` chat/agent server, download hub | Qwen3-Coder-30B-A3B UD-Q3_K_XL (13.8 GB), MoE experts on CPU |
+| desktop-900mt6f | i5-1145G7, 16 GB, T500 2 GB | `fallback` chat server | Qwen2.5-Coder-7B-Instruct Q4_K_M (4.7 GB), CPU |
+| desktop-b9fc8vp | i7-6700, 16 GB, no GPU | `autocomplete` + `embed` | Qwen2.5-Coder-1.5B Q8_0 (FIM), Qwen3-Embedding-0.6B Q8_0 |
+| alex-pc | i5-1335U, 8 GB | client only | none |
 
-From devkit's checkout, `python scripts/devkit_project.py --project offline-ai <action>`
-runs any shared action here (`--help` names them), with its failure kept under `logs/`.
-
+No model is split across machines. Clients try `main`, then `fallback`
+(`[roles] fallback_order`). Optional alternates for `main` are in the manifest too, but
+are not fetched unless asked: gpt-oss-20b MXFP4 (12.1 GB) and Qwen3.6-35B-A3B UD-Q3_K_S
+(15.4 GB). Qwen4-35B-A3B (December 2026) was checked and left out: its smallest quant
+plus its engram table is about 23 GB, beyond 16 GB RAM + 8 GB VRAM.
 
 ## Layout
 
 ```text
-offline_ai/                  application code
-tests/                tests
-scripts/                 project scripts (Python, each with tests)
-scripts/hooks/           vendored agent harness — edit upstream in devkit
-.devkit.toml      the per-project harness seam (NOT vendored)
+models.toml              THE manifest: hosts, roles, every artifact (size, sha256, pinned URL)
+offline_ai/              stdlib-only runtime (runs on a PC with Python and nothing else)
+  manifest.py            load + validate models.toml
+  integrity.py           presence / size / sha256 with a per-store hash cache
+  fetch.py               plan, resumable Range download, rate cap, window, yield-to-game
+  verify.py              local and over-SSH (PowerShell, no remote Python) checks
+scripts/
+  fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
+  verify.py              this PC, --host, --all-hosts, --hub
+tests/                   pytest, one file per module
 ```
 
-## CI
+Planned, one PR each:
 
-`.github/workflows/pr-gate.yml` runs lint, tests, and the harness drift check on
-every PR. The drift check is only meaningful when it can see devkit — if it prints
-"nothing to do (skipping)", the gate is inert and the wiring needs fixing. Locally,
-where `DEVKIT_DIR` is usually unset, `pre-commit run devkit-drift --all-files` is the
-same check against the devkit rev pinned in `.pre-commit-config.yaml`.
+```text
+scripts/distribute.py    fill each PC's store from the hub over the LAN (scp), and mirror to the pool
+scripts/llama_install.py unzip the cached llama.cpp build (CUDA on ML5F3PJ, CPU elsewhere)
+scripts/serve.py         per-role llama-server args, scheduled task, bound to the Tailscale IP
+clients/                 OpenCode / Aider / Continue config generated from models.toml
+                         plus a Claude Code profile (ANTHROPIC_BASE_URL -> llama-server /v1/messages)
+scripts/mirror_*.py      pip / npm / git / docs / installer mirrors (design + dry run)
+scripts/healthcheck.py   with the network off: the model answers, a client connects, a mirror installs
+RUNBOOK.md               bringing it all up with no internet and no Claude
+```
 
-`.github/dependabot.yml` opens weekly dependency PRs, and
-`.github/workflows/dependabot-automerge.yml` merges every one of them once the gate
-passes, majors included: the gate is the review, so keep it covering what you care
-about. To hold one bump back, close it or comment `@dependabot ignore this major
-version`: a removed `automerge` label comes back on Dependabot's next rebase.
+## Store
 
-That auto-merge workflow is **vendored** from devkit, so `sync-devkit.py --check`
-compares it byte-for-byte and editing it here shows up as drift. Keep the gate's title
-`PR Gate`: the auto-merge workflow waits on it by name, and a rename makes the merge job
-inert without turning anything red.
+Each PC keeps its large files in `C:\offline-ai` (`OFFLINE_AI_HOME` overrides it):
+`models\` for GGUF, `cache\` for zips and installers, and `.verified.json`, the hash
+cache. ML5F3PJ is the hub: `fetch.py` downloads there what *any* host needs, and the
+other PCs are filled from it over the LAN.
 
-`.github/actions/setup-python-env/` is **yours**, by contrast. devkit shipped it through
-that same channel for one release and pulled it back out when two projects turned out to
-install in ways `uv sync` cannot express, so it now arrives from `templates/` as a
-one-shot copy: nothing compares it, and rewriting its steps to match how this project
-installs is the supported move rather than drift. What owning it costs is the other
-direction — later devkit fixes to that file never reach here.
+## Downloading (later, on purpose)
+
+```bash
+python scripts/fetch.py                     # dry run: what is missing, sizes, ETA at 8 Mbps
+python scripts/fetch.py --go --max-mbps 5 --window 01:00-07:00
+python scripts/fetch.py --schedule 01:00 --window 01:00-07:00 --max-mbps 5   # nightly task
+python scripts/verify.py --hub              # every file whole on the hub
+python scripts/verify.py --all-hosts        # every PC holds its own files
+```
+
+The default set is about 21 GB (6 h at 8 Mbps). `--include-optional` adds 31 GB.
+A run interrupted for any reason resumes its `.part` file. Results go to
+`logs/fetch.json` and `logs/verify.json`.
+
+## Development
+
+Generated from [devkit](https://github.com/alexandrec90/devkit)'s project template. The
+agent harness in `scripts/hooks/` is vendored from there; see `CLAUDE.md`.
+
+```bash
+uv sync --all-extras
+pytest
+```

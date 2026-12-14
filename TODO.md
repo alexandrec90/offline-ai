@@ -1,8 +1,5 @@
 # TODO — Offline Ai
 
-Freshly generated. These are the things the template deliberately left for you,
-because guessing them wrong is worse than leaving them blank.
-
 ## Setup
 
 - [ ] Confirm `python scripts/sync-devkit.py --list` shows a stamped `DEVKIT_VERSION`
@@ -11,11 +8,16 @@ because guessing them wrong is worse than leaving them blank.
       (once `DEVKIT_VERSION` is stamped it fails instead of skipping; to check
       drift on a machine with no devkit clone, `pre-commit run devkit-drift`)
 
-## First real work
+## Build, one PR each
 
-- [ ] Replace the placeholder in `offline_ai/` with something that does the job
-- [ ] Delete `tests/test_smoke.py` once real tests exist
+- [x] `models.toml` manifest, `scripts/fetch.py` (dry run by default, resumable), `scripts/verify.py`
+- [ ] `scripts/distribute.py`: hub -> each PC's store over the LAN; mirror to the SeaweedFS pool
+- [ ] llama.cpp install from the cached zip, `llama-server` per role as a scheduled task on the Tailscale IP
+- [ ] Client config: OpenCode, Aider, Continue; Claude Code profile and its limits
+- [ ] Offline supplies (design + dry run): pip/npm mirrors, git bare mirrors, Kiwix/DevDocs, installer cache
+- [ ] `scripts/healthcheck.py` with the network off
+- [ ] `RUNBOOK.md`
 
 ## Archive
 
-<!-- Completed items move here. -->
+- [x] Replace the placeholder in `offline_ai/`; delete `tests/test_smoke.py`

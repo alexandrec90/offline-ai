@@ -32,6 +32,13 @@ artifacts/
 reports/
 
 
+# Model weights, binaries and partial downloads live in the per-PC store
+# (`models.toml` [store] root), never in git. Belt and braces if one lands here.
+*.gguf
+*.gguf.part
+*.part
+*.zip
+
 # OS / editor noise
 .DS_Store
 Thumbs.db
