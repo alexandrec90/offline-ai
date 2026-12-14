@@ -32,16 +32,19 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   integrity.py           presence / size / sha256 with a per-store hash cache
   fetch.py               plan, resumable Range download, rate cap, window, yield-to-game
   verify.py              local and over-SSH (PowerShell, no remote Python) checks
+  remote.py              SSH + encoded PowerShell to any PC; admin on this PC via a hop
+  distribute.py          hub -> each PC over the LAN, hashed on arrival
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
+  distribute.py          dry run by default; --go copies what each PC lacks
 tests/                   pytest, one file per module
 ```
 
 Planned, one PR each:
 
 ```text
-scripts/distribute.py    fill each PC's store from the hub over the LAN (scp), and mirror to the pool
+pool mirror              copy the hub store to the SeaweedFS pool as a second source
 scripts/llama_install.py unzip the cached llama.cpp build (CUDA on ML5F3PJ, CPU elsewhere)
 scripts/serve.py         per-role llama-server args, scheduled task, bound to the Tailscale IP
 clients/                 OpenCode / Aider / Continue config generated from models.toml
@@ -65,6 +68,7 @@ python scripts/fetch.py                     # dry run: what is missing, sizes, E
 python scripts/fetch.py --go --max-mbps 5 --window 01:00-07:00
 python scripts/fetch.py --schedule 01:00 --window 01:00-07:00 --max-mbps 5   # nightly task
 python scripts/verify.py --hub              # every file whole on the hub
+python scripts/distribute.py --go           # LAN only: each PC gets its files from the hub
 python scripts/verify.py --all-hosts        # every PC holds its own files
 ```
 

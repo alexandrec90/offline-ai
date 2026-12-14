@@ -30,7 +30,10 @@ ram_gb = 16
 vram_gb = 8
 gpu = "RTX 3060 Ti"
 build = "cuda"
-ssh = ""                       # this PC: no hop
+ssh = "alexa@100.100.229.119"
+# This PC refuses SSH from itself and its own token is not elevated: admin work here
+# goes out to alex-pc and back, as netlog/elevated.sh does.
+admin_hop = "alex-pc"
 
 [hosts.desktop-b9fc8vp]
 tailscale_ip = "100.76.121.58"

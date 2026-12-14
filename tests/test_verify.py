@@ -2,39 +2,20 @@
 
 from __future__ import annotations
 
-import base64
 import json
 
 import pytest
 from conftest import PAYLOAD, PAYLOAD_SHA, load_script, manifest_data
 
-from offline_ai import integrity, manifest, verify
+from offline_ai import integrity, manifest, remote, verify
 from offline_ai.manifest import local_path, remote_path
 
 
 def test_remote_script_lists_paths_quoted_and_hashes_unless_quick():
     script = verify.remote_script([r"C:\o\it's.gguf"], quick=False)
     assert "'C:\\o\\it''s.gguf'" in script
-    assert "Get-FileHash" in script and verify.MARKER in script
+    assert "Get-FileHash" in script and remote.MARKER in script
     assert "Get-FileHash" not in verify.remote_script(["x"], quick=True)
-
-
-def test_encode_ps_is_base64_utf16le():
-    assert base64.b64decode(verify.encode_ps("é")).decode("utf-16-le") == "é"
-
-
-def test_ssh_argv_encodes_the_script_as_utf16():
-    argv = verify.ssh_argv("far-pc", "Write-Output 1")
-    assert argv[:2] == ["ssh", "-o"] and "far-pc" in argv
-    encoded = argv[-1].rsplit(" ", 1)[1]
-    assert base64.b64decode(encoded).decode("utf-16-le") == "Write-Output 1"
-
-
-def test_parse_remote_finds_the_marker_line_among_noise():
-    out = "** WARNING: post-quantum\n#< CLIXML\n" + verify.MARKER + '{"a":{"size":1}}\n'
-    assert verify.parse_remote(out) == {"a": {"size": 1}}
-    with pytest.raises(ValueError):
-        verify.parse_remote("nothing here")
 
 
 def test_as_int_accepts_only_json_numbers():
@@ -70,7 +51,7 @@ def test_check_remote_runs_one_ssh_per_host(small_manifest):
     def runner(argv, timeout):
         calls.append(argv)
         data = {remote_path(small_manifest, arts[0]): {"size": 10, "sha256": "", "part": -1}}
-        return 0, verify.MARKER + json.dumps(data)
+        return 0, remote.MARKER + json.dumps(data)
 
     checks = verify.check_remote(small_manifest, "far-pc", arts, runner=runner)
     assert len(calls) == 1 and calls[0][5] == "far-pc"
@@ -87,12 +68,9 @@ def test_check_remote_reports_an_unreachable_host(small_manifest):
     assert verify.check_remote(small_manifest, "far-pc", [], runner=lambda a, t: (0, "")) == []
 
 
-def test_run_ssh_turns_a_missing_binary_into_exit_255(monkeypatch):
-    def boom(*a, **k):
-        raise OSError("no ssh")
-
-    monkeypatch.setattr(verify.subprocess, "run", boom)
-    assert verify.run_ssh(["ssh"], 1) == (255, "no ssh")
+def test_judge_remote_tolerates_a_non_dict_entry(small_manifest):
+    art = small_manifest.artifact("m1")
+    assert verify.judge_remote(art, "p", ["junk"], False).state == integrity.MISSING
 
 
 def test_check_local_saves_the_hash_cache(small_manifest, tmp_path):
