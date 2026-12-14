@@ -1,0 +1,102 @@
+# The hooks the PR gate's `pre-commit` job runs over the whole repo. Nothing runs them at a
+# commit or a push: devkit's global git dispatcher keeps only the branch policy, every
+# check runs after the change, and the tidy job (`scripts/tidy-main.py`) applies the fixers
+# to what merged. There is no pre-push stage.
+#
+# Every `rev` is pinned and moved deliberately by `pre-commit autoupdate`. That includes
+# devkit's own hooks: a floating branch there would let one upstream commit change the
+# gate in every repo at once, which is the same reason the PR gate pins a tag.
+#
+# Every hook is the commit stage's, which is the one `pre-commit run --all-files` runs.
+default_stages: [pre-commit]
+
+repos:
+  # --- devkit's published hooks ------------------------------------------------
+  # The alternative to `sync-devkit.py --check`, which resolves its source from
+  # $DEVKIT_DIR and can only refuse when that is unset — no clone, no comparison.
+  # pre-commit has already fetched devkit at the rev below, so the version is written down
+  # here instead of depending on a variable in whoever's shell, and a second machine that
+  # has never cloned devkit is still gated.
+  - repo: https://github.com/alexandrec90/devkit
+    rev: v0.11.132
+    hooks:
+      # Fails on a manifest the harness would otherwise ignore: unparseable TOML (the
+      # loader falls back to neutral defaults rather than erroring), a path prefix missing
+      # its trailing slash, a directory that does not exist here, or a [db]/[frontend]
+      # block switched on and left half-filled.
+      - id: devkit-manifest
+      # The vendored hook scripts run before the virtualenv exists, so a third-party
+      # import there fails at hook time rather than at test time.
+      - id: devkit-hooks-stdlib-only
+      # Byte-compares scripts/hooks/ and friends against the devkit rev pinned above.
+      - id: devkit-drift
+
+  # --- formatting and lint ----------------------------------------------------
+  # The same fixers `lint-fix.py` applies (no agent hook runs it today), so a human
+  # commit and an agent commit converge instead of reformatting each other.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.0
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # The workflow linter. Here rather than in `scripts/lint-all.py`, which degrades a
+  # missing binary to a note: pre-commit builds the tool itself from the pinned rev, so
+  # a workstation that never ran the CI installer still checks its workflows.
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # --- hygiene ----------------------------------------------------------------
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Fixers, not readability rules — and not cosmetic for a repo with a vendored
+      # harness: a trailing space in a vendored file becomes drift the first time an
+      # editor strips it, and `sync-devkit.py --check` then fails a build over a byte
+      # nobody meant to change.
+      #
+      # `stages: [pre-commit]` on three of them: their upstream manifest names every
+      # stage, which overrides `default_stages` above, and a fixer over the whole tree
+      # at push time rewrites files during a push.
+      - id: trailing-whitespace
+        stages: [pre-commit]
+      - id: end-of-file-fixer
+        stages: [pre-commit]
+      - id: mixed-line-ending
+        args: [--fix=lf] # matches .gitattributes' `eol=lf`
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+        # Only the strict-JSON file; another `.json` here may be JSONC.
+        files: ^\.claude/settings\.json$
+      - id: check-added-large-files
+        stages: [pre-commit]
+
+  # --- secrets ----------------------------------------------------------------
+  # This is the hook `scripts/hooks/stop.py` defers to when it passes `--no-secrets`:
+  # secrets scanning belongs at commit time, not on every agent turn, where it would churn
+  # the baseline and cost seconds per stop.
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        # NB if you ever pin a devkit *commit* above instead of a tag, add
+        # `# pragma: allowlist secret` to that line — a 40-char hex SHA trips the
+        # high-entropy detector. `pre-commit autoupdate` writes tags, so this is only a
+        # concern if you pin by hand.
+        #
+        # No `--baseline`: findings are allowlisted inline with
+        # `# pragma: allowlist secret`, which is what this project's committed local-dev
+        # compose credentials already use. Add a baseline file only once the pragma count
+        # gets annoying — it is one more artifact to keep in sync, and a stale one hides
+        # real findings.
+        exclude: |
+          (?x)^(
+            uv\.lock|            # generated hashes, indistinguishable from secrets
+            \.env\.example|      # placeholder values, by definition not real
+            DEVKIT_FILES\.json   # vendoring receipt: path -> SHA-256, all of it hex
+          )$
