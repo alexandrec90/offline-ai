@@ -36,6 +36,7 @@ class Host:
     vram_gb: int
     build: str
     ssh: str
+    admin_hop: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ def _parse_host(name: str, raw: dict) -> Host:
         vram_gb=int(raw.get("vram_gb", 0)),
         build=build,
         ssh=str(raw.get("ssh", "")),
+        admin_hop=str(raw.get("admin_hop", "")),
     )
 
 

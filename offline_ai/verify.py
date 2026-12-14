@@ -1,25 +1,20 @@
 """Check that every host holds its artifacts, whole and with the pinned sha256.
 
 This PC is checked directly (with the hash cache). Another PC is checked over the SSH
-mesh with a PowerShell script, so it needs no Python and no checkout of this repo:
-`b9fc8vp`'s `python` is the Microsoft Store stub, for one.
+mesh with a PowerShell script (`offline_ai.remote`), so it needs no Python and no
+checkout of this repo: `b9fc8vp`'s `python` is the Microsoft Store stub, for one.
 """
 
 from __future__ import annotations
 
-import base64
-import json
-import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
-from offline_ai import integrity
+from offline_ai import integrity, remote
 from offline_ai.integrity import BAD_HASH, MISSING, OK, PARTIAL, UNPINNED, WRONG_SIZE, Check
-
-UNREACHABLE = "unreachable"
 from offline_ai.manifest import Artifact, Manifest, remote_path
 
-MARKER = "OFFLINE_AI_JSON:"
+UNREACHABLE = "unreachable"
 SSH_TIMEOUT = 15 * 60  # hashing ~20 GB over a slow disk
 
 
@@ -33,18 +28,13 @@ def check_local(
     return results
 
 
-def _ps_quote(text: str) -> str:
-    return "'" + text.replace("'", "''") + "'"
-
-
 def remote_script(paths: Sequence[str], quick: bool) -> str:
-    """PowerShell that prints one marker line of JSON: path -> {size, sha256, part}."""
-    listed = ",".join(_ps_quote(p) for p in paths)
+    """PowerShell emitting path -> {size, sha256, part} for each path."""
+    listed = ",".join(remote.ps_quote(p) for p in paths)
     hash_line = (
         "" if quick else "$e.sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower();"
     )
     return (
-        "$ProgressPreference='SilentlyContinue';"
         "$out=@{};"
         f"foreach ($p in @({listed})) {{"
         "$e=@{size=-1;sha256='';part=-1};"
@@ -52,34 +42,8 @@ def remote_script(paths: Sequence[str], quick: bool) -> str:
         f"{hash_line}"
         "} elseif (Test-Path -LiteralPath ($p + '.part')) {"
         " $e.part=(Get-Item -LiteralPath ($p + '.part')).Length };"
-        "$out[$p]=$e };"
-        f"'{MARKER}' + ($out | ConvertTo-Json -Compress)"
+        "$out[$p]=$e };" + remote.emit("$out")
     )
-
-
-def encode_ps(script: str) -> str:
-    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-
-
-def ssh_argv(target: str, script: str) -> list[str]:
-    return [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=10",
-        target,
-        f"powershell -NoProfile -NonInteractive -EncodedCommand {encode_ps(script)}",
-    ]
-
-
-def parse_remote(output: str) -> dict[str, dict[str, object]]:
-    for line in output.splitlines():
-        line = line.strip()
-        if line.startswith(MARKER):
-            data = json.loads(line[len(MARKER) :])
-            return data if isinstance(data, dict) else {}
-    raise ValueError("no result line in the remote output")
 
 
 def as_int(value: object, default: int = -1) -> int:
@@ -91,11 +55,11 @@ def as_int(value: object, default: int = -1) -> int:
     return default
 
 
-def judge_remote(art: Artifact, path: str, entry: dict[str, object] | None, quick: bool) -> Check:
+def judge_remote(art: Artifact, path: str, entry: object, quick: bool) -> Check:
     def result(state: str, have: int, detail: str = "") -> Check:
         return Check(art.id, path, state, have, art.size, detail)
 
-    entry = entry or {}
+    entry = entry if isinstance(entry, dict) else {}
     size = as_int(entry.get("size"))
     if size < 0:
         part = as_int(entry.get("part"))
@@ -110,45 +74,23 @@ def judge_remote(art: Artifact, path: str, entry: dict[str, object] | None, quic
     return result(OK, size)
 
 
-Runner = Callable[[list[str], float], tuple[int, str]]
-
-
-def run_ssh(argv: list[str], timeout: float) -> tuple[int, str]:
-    try:
-        proc = subprocess.run(  # noqa: S603 - argv is ssh_argv(): a manifest host and our own script
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return 255, str(exc)
-    return proc.returncode, proc.stdout + proc.stderr
-
-
 def check_remote(
     manifest: Manifest,
     host: str,
     artifacts: Sequence[Artifact],
     quick: bool = False,
-    runner: Runner = run_ssh,
+    runner: remote.Runner = remote.run_cmd,
 ) -> list[Check]:
-    target = manifest.hosts[host].ssh or host
-    paths = [remote_path(manifest, a) for a in artifacts]
     if not artifacts:
         return []
-    code, output = runner(ssh_argv(target, remote_script(paths, quick)), SSH_TIMEOUT)
+    rt = remote.Route(manifest.hosts[host].ssh or host)
+    paths = [remote_path(manifest, a) for a in artifacts]
     try:
-        data = parse_remote(output)
-    except ValueError:
-        tail = " ".join(output.strip().splitlines()[-2:])[:300]
-        return [
-            Check(a.id, p, UNREACHABLE, 0, a.size, f"ssh {target} exit {code}: {tail}")
-            for a, p in zip(artifacts, paths)
-        ]
-    return [judge_remote(a, p, data.get(p), quick) for a, p in zip(artifacts, paths)]
+        data = remote.run_ps(rt, remote_script(paths, quick), SSH_TIMEOUT, runner)
+    except remote.RemoteError as exc:
+        return [Check(a.id, p, UNREACHABLE, 0, a.size, str(exc)) for a, p in zip(artifacts, paths)]
+    found = data if isinstance(data, dict) else {}
+    return [judge_remote(a, p, found.get(p), quick) for a, p in zip(artifacts, paths)]
 
 
 def format_checks(rows: Sequence[tuple[str, Check]]) -> str:
@@ -174,4 +116,3 @@ def summary(rows: Sequence[tuple[str, Check]]) -> dict[str, object]:
             for h, c in rows
         ],
     }
-

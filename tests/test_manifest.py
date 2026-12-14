@@ -18,6 +18,8 @@ def test_the_committed_models_toml_is_valid():
     assert m.fallback_order == ("main", "fallback")
     assert {r.name for r in m.roles_on("desktop-b9fc8vp")} == {"autocomplete", "embed"}
     assert not m.roles_on("alex-pc"), "alex-pc is client only"
+    assert m.hosts["desktop-ml5f3pj"].admin_hop == "alex-pc"
+    assert m.hosts["desktop-b9fc8vp"].admin_hop == ""
 
 
 def test_every_committed_artifact_is_pinned_to_a_hash_and_a_revision():
