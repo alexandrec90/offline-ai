@@ -86,10 +86,17 @@ def test_register_script_installs_launcher_firewall_and_system_task(real):
     assert "\n'@\nStop-ScheduledTask" in script
 
 
-def test_register_script_refuses_text_that_would_close_the_here_string(real):
+def test_quoted_values_cannot_close_the_here_string(real):
+    """Every value enters the launcher through ps_quote, which doubles `'`: safe."""
     role = replace(real.roles["fallback"], args=("\n'@",))
+    script = serve.register_script(real, role)
+    assert "\n''@" in script and script.count("\n'@\n") == 1
+
+
+def test_register_script_refuses_a_template_that_would_close_the_here_string(real, monkeypatch):
+    monkeypatch.setattr(serve, "LAUNCHER", serve.LAUNCHER + "\n'@ oops\n")
     with pytest.raises(ValueError, match="here-string"):
-        serve.register_script(real, role)
+        serve.register_script(real, real.roles["fallback"])
 
 
 def test_install_script_is_idempotent_and_names_the_zips(real):
