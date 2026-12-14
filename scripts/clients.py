@@ -72,7 +72,9 @@ def install_one(
     staging = LOG.parent / "clients-staging"
     write_all(rendered, staging)
     dirs = sorted({str(Path(store) / Path(rel).parent) for rel in rendered})
-    mkdirs = ";".join(f"New-Item -ItemType Directory -Force -Path {remote.ps_quote(d)} | Out-Null" for d in dirs)
+    mkdirs = ";".join(
+        f"New-Item -ItemType Directory -Force -Path {remote.ps_quote(d)} | Out-Null" for d in dirs
+    )
     remote.run_ps(rt, mkdirs + ";" + remote.emit("@{ok=$true}"), 60, runner)
     dest = store.replace("\\", "/")
     for rel in rendered:

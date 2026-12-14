@@ -72,12 +72,32 @@ def test_continue_without_b9_roles_has_chat_only(small_manifest):
 
 def test_to_yaml_shapes():
     text = clients.to_yaml(
-        {"a": "x", "b": True, "c": 3, "d": [], "e": {}, "f": ["p", "q"],
-         "g": [{"k": 1, "l": ["z"]}], "h": {"i": False}}
+        {
+            "a": "x",
+            "b": True,
+            "c": 3,
+            "d": [],
+            "e": {},
+            "f": ["p", "q"],
+            "g": [{"k": 1, "l": ["z"]}],
+            "h": {"i": False},
+        }
     )
     assert text.splitlines() == [
-        'a: "x"', "b: true", "c: 3", "d: []", "e: {}", "f:", '  - "p"', '  - "q"',
-        "g:", "  - k: 1", "    l:", '      - "z"', "h:", "  i: false",
+        'a: "x"',
+        "b: true",
+        "c: 3",
+        "d: []",
+        "e: {}",
+        "f:",
+        '  - "p"',
+        '  - "q"',
+        "g:",
+        "  - k: 1",
+        "    l:",
+        '      - "z"',
+        "h:",
+        "  i: false",
     ]
 
 
@@ -96,9 +116,11 @@ def test_place_script_never_overwrites(real):
 
 def test_place_local_keeps_existing_configs(tmp_path):
     store, home = tmp_path / "store", tmp_path / "home"
-    files = [clients.ClientFile("t", "t/a.json", ".t/a.json"),
-             clients.ClientFile("t", "t/b.json", ".t/b.json"),
-             clients.ClientFile("p", "p/profile.json")]
+    files = [
+        clients.ClientFile("t", "t/a.json", ".t/a.json"),
+        clients.ClientFile("t", "t/b.json", ".t/b.json"),
+        clients.ClientFile("p", "p/profile.json"),
+    ]
     for f in files:
         (store / f.repo_path).parent.mkdir(parents=True, exist_ok=True)
         (store / f.repo_path).write_text("new", encoding="utf-8")
@@ -181,10 +203,14 @@ def test_install_all_reports_failures_and_unknown_clients(cli, real, monkeypatch
 
 
 def test_main_install_and_error_paths(cli, monkeypatch):
-    monkeypatch.setattr(cli, "install_all", lambda m, hosts, r: [{"host": "alex-pc", "result": {"error": "x"}}])
+    monkeypatch.setattr(
+        cli, "install_all", lambda m, hosts, r: [{"host": "alex-pc", "result": {"error": "x"}}]
+    )
     assert cli.main(["install"]) == 1
     assert json.loads(cli.LOG.read_text(encoding="utf-8"))["ok"] is False
-    monkeypatch.setattr(cli, "install_all", lambda m, hosts, r: (_ for _ in ()).throw(OSError("disk")))
+    monkeypatch.setattr(
+        cli, "install_all", lambda m, hosts, r: (_ for _ in ()).throw(OSError("disk"))
+    )
     assert cli.main(["install"]) == 2
 
 

@@ -203,6 +203,7 @@ HEADER = "Generated from models.toml by scripts/clients.py: edit models.toml, th
 
 def render(m: Manifest) -> dict[str, str]:
     """clients/-relative path -> file content."""
+
     def as_json(obj: Any) -> str:
         return json.dumps(obj, indent=2) + "\n"
 
@@ -227,7 +228,9 @@ def place_script(m: Manifest, files: Sequence[ClientFile]) -> str:
     a file is already there; then that one is left alone and reported, never overwritten."""
     homed = [f for f in files if f.home_path]
     # Two parallel arrays, not an array of pairs: PowerShell flattens @(@('a','b')).
-    sources = ",".join(remote.ps_quote(str(PureWindowsPath(store_dir(m)) / f.repo_path)) for f in homed)
+    sources = ",".join(
+        remote.ps_quote(str(PureWindowsPath(store_dir(m)) / f.repo_path)) for f in homed
+    )
     targets = ",".join(remote.ps_quote(f.home_path.replace("/", "\\")) for f in homed)
     return (
         f"$src=@({sources});$rel=@({targets});$placed=@();$kept=@();"
