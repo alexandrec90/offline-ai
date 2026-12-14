@@ -169,7 +169,10 @@ def cli(tmp_path, monkeypatch):
 
 
 def test_pick_roles(cli, real):
-    assert {r.name for r in cli.pick_roles(real, [], ["desktop-b9fc8vp"])} == {"autocomplete", "embed"}
+    assert {r.name for r in cli.pick_roles(real, [], ["desktop-b9fc8vp"])} == {
+        "autocomplete",
+        "embed",
+    }
     assert [r.name for r in cli.pick_roles(real, ["main"], [])] == ["main"]
     with pytest.raises(manifest.ManifestError, match="ghost"):
         cli.pick_roles(real, ["ghost"], [])
@@ -178,7 +181,9 @@ def test_pick_roles(cli, real):
 def test_plan_rows(cli, real):
     rows = cli.plan_rows(real, [real.roles["fallback"]])
     assert rows[0]["url"] == "http://100.85.216.78:8081"
-    assert rows[0]["command"].startswith(r"C:\offline-ai\llama.cpp\b13269-cpu\llama-server.exe --model")
+    assert rows[0]["command"].startswith(
+        r"C:\offline-ai\llama.cpp\b13269-cpu\llama-server.exe --model"
+    )
 
 
 def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real):
@@ -191,7 +196,9 @@ def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real
     roles = cli.pick_roles(real, [], [])
     results = cli.act(real, "install", roles, "desktop-ml5f3pj", runner)
     assert sorted(r["target"] for r in results) == [
-        "desktop-900mt6f", "desktop-b9fc8vp", "desktop-ml5f3pj",
+        "desktop-900mt6f",
+        "desktop-b9fc8vp",
+        "desktop-ml5f3pj",
     ]
     hub_call = next(a for a, _ in calls if "alexa@100.100.229.119" in a[-1])
     assert hub_call[len(remote.SSH_OPTS) + 1] == "alex-pc"
@@ -223,7 +230,9 @@ def test_main_plan_and_errors(cli, capsys, monkeypatch):
 def test_main_action_reports_failures(cli, monkeypatch):
     monkeypatch.setattr(cli.socket, "gethostname", lambda: "desktop-ml5f3pj")
     monkeypatch.setattr(
-        cli, "act", lambda m, a, roles, here: [{"target": "main", "host": "h", "result": {"error": "x"}}]
+        cli,
+        "act",
+        lambda m, a, roles, here: [{"target": "main", "host": "h", "result": {"error": "x"}}],
     )
     assert cli.main(["start", "--role", "main"]) == 1
     log = json.loads(cli.LOG.read_text(encoding="utf-8"))

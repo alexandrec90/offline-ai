@@ -40,12 +40,18 @@ def server_args(manifest: Manifest, role: Role) -> list[str]:
     host = manifest.hosts[role.host]
     model = remote_path(manifest, manifest.artifact(role.model))
     args = [
-        "--model", model,
-        "--alias", role.name,
-        "--host", host.tailscale_ip,
-        "--port", str(role.port),
-        "--ctx-size", str(role.ctx),
-        "--threads", str(role.threads or host.threads),
+        "--model",
+        model,
+        "--alias",
+        role.name,
+        "--host",
+        host.tailscale_ip,
+        "--port",
+        str(role.port),
+        "--ctx-size",
+        str(role.ctx),
+        "--threads",
+        str(role.threads or host.threads),
     ]
     if host.build == "cuda":
         if role.fit_target_mib:
@@ -72,8 +78,11 @@ def task_name(role: Role) -> str:
 def _wrap(body: str) -> str:
     """Run `body`, turning any terminating error into an emitted {error: ...}."""
     return (
-        "$ErrorActionPreference='Stop';try {" + body + "} catch {"
-        + remote.emit("@{error=$_.Exception.Message}") + "}"
+        "$ErrorActionPreference='Stop';try {"
+        + body
+        + "} catch {"
+        + remote.emit("@{error=$_.Exception.Message}")
+        + "}"
     )
 
 
@@ -87,7 +96,8 @@ def install_script(manifest: Manifest, host: str) -> str:
         f"$dir={remote.ps_quote(target)};$marker=Join-Path $dir '.installed';"
         f"$want={remote.ps_quote(want)};"
         "if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $want)) {"
-        + remote.emit("@{changed=$false;dir=$dir}") + ";return};"
+        + remote.emit("@{changed=$false;dir=$dir}")
+        + ";return};"
         f"$tasks=@(Get-ScheduledTask -TaskName '{TASK_PREFIX}*' -ErrorAction SilentlyContinue);"
         "$tasks | Stop-ScheduledTask -ErrorAction SilentlyContinue;"
         "Get-Process llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ($dir + '*') }"

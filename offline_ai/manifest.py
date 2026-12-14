@@ -103,7 +103,9 @@ class Manifest:
         """The llama.cpp zips that make up `host`'s build, all of one version."""
         build = self.hosts[host].build
         return [
-            a for a in self.artifacts if a.kind == "llama-cpp" and a.build == build and host in a.hosts
+            a
+            for a in self.artifacts
+            if a.kind == "llama-cpp" and a.build == build and host in a.hosts
         ]
 
 
@@ -171,11 +173,15 @@ def _parse_artifact(raw: dict, index: int) -> Artifact:
 def _check_llama(m: Manifest) -> None:
     for art in m.artifacts:
         if art.kind == "llama-cpp" and (art.build not in {"cuda", "cpu"} or not art.version):
-            raise ManifestError(f"artifact {art.id!r}: llama-cpp needs build cuda|cpu and a version")
+            raise ManifestError(
+                f"artifact {art.id!r}: llama-cpp needs build cuda|cpu and a version"
+            )
     for host in {r.host for r in m.roles.values()}:
         zips = m.llama_zips(host)
         if not zips:
-            raise ManifestError(f"hosts.{host}: serves a role but has no {m.hosts[host].build} llama.cpp zip")
+            raise ManifestError(
+                f"hosts.{host}: serves a role but has no {m.hosts[host].build} llama.cpp zip"
+            )
         if len({z.version for z in zips}) > 1:
             raise ManifestError(f"hosts.{host}: llama.cpp zips of more than one version")
 

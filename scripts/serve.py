@@ -89,7 +89,9 @@ def act(
     else:
         for r in roles:
             script = (
-                serve.register_script(m, r) if action == "register" else serve.control_script(r, action)
+                serve.register_script(m, r)
+                if action == "register"
+                else serve.control_script(r, action)
             )
             jobs.append((r.name, r.host, script))
     results: list[dict[str, object]] = []
@@ -103,9 +105,7 @@ def act(
 
 
 def failed(results: list[dict[str, object]]) -> list[dict[str, object]]:
-    return [
-        r for r in results if not isinstance(r["result"], dict) or "error" in r["result"]
-    ]
+    return [r for r in results if not isinstance(r["result"], dict) or "error" in r["result"]]
 
 
 def write_log(payload: dict) -> None:
@@ -124,7 +124,9 @@ def main(argv: list[str] | None = None) -> int:
             write_log({"action": "plan", "roles": rows})
             for row in rows:
                 print(f"{row['role']:13} {row['host']:16} {row['url']}\n    {row['command']}")
-            print(f"\nplan only. Actions: install, register, start, stop, status, remove. See {LOG}")
+            print(
+                f"\nplan only. Actions: install, register, start, stop, status, remove. See {LOG}"
+            )
             return 0
         results = act(m, args.action, roles, here)
     except (manifest.ManifestError, remote.RemoteError, ValueError, OSError) as exc:
