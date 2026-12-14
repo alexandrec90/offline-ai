@@ -98,5 +98,7 @@ repos:
           (?x)^(
             uv\.lock|            # generated hashes, indistinguishable from secrets
             \.env\.example|      # placeholder values, by definition not real
+            clients/.*|          # rendered by offline_ai/clients.py, scanned at the source;
+                                 # its `apiKey: "offline"` placeholder takes no comment in JSON
             DEVKIT_FILES\.json   # vendoring receipt: path -> SHA-256, all of it hex
           )$

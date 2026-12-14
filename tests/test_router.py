@@ -108,7 +108,7 @@ def test_a_refusing_backend_falls_through_and_is_marked_down(serve):
             router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
         ],
     )
-    resp, data = call(port)
+    _, data = call(port)
     assert json.loads(data) == {"from": "fallback"}
     status = {b["name"]: b for b in pool.status()}
     assert status["main"]["up"] is False and status["main"]["last_error"]
@@ -123,7 +123,7 @@ def test_a_loading_backend_503_falls_through(serve):
             router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
         ],
     )
-    resp, data = call(port)
+    resp, _ = call(port)
     assert resp.getheader("X-Offline-AI-Backend") == "fallback"
 
 
