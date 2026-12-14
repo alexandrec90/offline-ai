@@ -1,0 +1,29 @@
+when = "task:offline-supplies"
+on = "desktop-ml5f3pj"
+agent = """
+In offline-ai (C:\\Users\\alexa\\vs-code\\offline-ai), write `scripts/healthcheck.py` and then
+`RUNBOOK.md`, as two PRs, each landed with `python scripts/land.py`. Download nothing large;
+never toggle network routes while D2R.exe runs. Follow .claude/rules (pure functions behind
+__main__, tests in the same commit, failure artifact logs/healthcheck.json, the session runs
+no tests).
+
+healthcheck.py, meant to pass with the internet unplugged, checks one by one and reports
+each as ok / fail / not-yet-installed (weights or mirrors missing is "not yet", not a crash):
+- each llama-server role in models.toml answers /health, and `main`/`fallback` complete a
+  one-line prompt through /v1/chat/completions AND /v1/messages;
+- the router at 127.0.0.1:8090 answers /router/status and routes a request
+  (offline_ai/router.py, scripts/router.py);
+- each client config in clients/ parses and points at a reachable URL (offline_ai/clients.py);
+- the pip and npm mirrors from the offline-supplies PR install one small package into a
+  throwaway venv / folder with the index set to the mirror only;
+- a bare git mirror clones.
+Remote hosts are reached the way scripts/verify.py does (offline_ai/remote.py). Exit 0 only
+when every installed piece is ok.
+
+RUNBOOK.md: bringing it all up with no internet and no Claude, in order, for a person at
+ML5F3PJ: power on and Tailscale, `scripts/verify.py --all-hosts`, `scripts/serve.py status`,
+`scripts/router.py status`, `scripts/healthcheck.py`, which tool to open for what, what to
+do when main is down (D2R running, fallback is slower), the Claude Code profile and its
+limits (README "Coding clients"), and how to restore a PC from the hub and the mirrors.
+Every command in it must exist in the repo.
+"""
