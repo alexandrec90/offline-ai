@@ -45,6 +45,15 @@ class Role:
     host: str
     model: str
     port: int
+    ctx: int = 8192
+    threads: int = 0  # 0: the host's `threads`
+    fit_target_mib: int = 0  # 0: llama.cpp's own margin; GPU hosts only
+    priority: str = "Normal"
+    yield_to: tuple[str, ...] = ()
+    args: tuple[str, ...] = ()
+
+
+PRIORITIES = {"Idle", "BelowNormal", "Normal", "AboveNormal"}
 
 
 @dataclass(frozen=True)
@@ -59,6 +68,8 @@ class Artifact:
     optional: bool = False
     quant: str = ""
     model: str = ""
+    build: str = ""  # llama-cpp only: "cuda" or "cpu"
+    version: str = ""  # llama-cpp only: the release tag, e.g. b13269
 
     @property
     def subdir(self) -> str:
@@ -87,6 +98,13 @@ class Manifest:
 
     def roles_on(self, host: str) -> list[Role]:
         return [r for r in self.roles.values() if r.host == host]
+
+    def llama_zips(self, host: str) -> list[Artifact]:
+        """The llama.cpp zips that make up `host`'s build, all of one version."""
+        build = self.hosts[host].build
+        return [
+            a for a in self.artifacts if a.kind == "llama-cpp" and a.build == build and host in a.hosts
+        ]
 
 
 def _require(table: dict[str, Any], key: str, where: str) -> Any:
@@ -145,7 +163,21 @@ def _parse_artifact(raw: dict, index: int) -> Artifact:
         optional=bool(raw.get("optional", False)),
         quant=str(raw.get("quant", "")),
         model=str(raw.get("model", "")),
+        build=str(raw.get("build", "")),
+        version=str(raw.get("version", "")),
     )
+
+
+def _check_llama(m: Manifest) -> None:
+    for art in m.artifacts:
+        if art.kind == "llama-cpp" and (art.build not in {"cuda", "cpu"} or not art.version):
+            raise ManifestError(f"artifact {art.id!r}: llama-cpp needs build cuda|cpu and a version")
+    for host in {r.host for r in m.roles.values()}:
+        zips = m.llama_zips(host)
+        if not zips:
+            raise ManifestError(f"hosts.{host}: serves a role but has no {m.hosts[host].build} llama.cpp zip")
+        if len({z.version for z in zips}) > 1:
+            raise ManifestError(f"hosts.{host}: llama.cpp zips of more than one version")
 
 
 def _parse_roles(raw: dict) -> tuple[dict[str, Role], tuple[str, ...]]:
@@ -154,14 +186,30 @@ def _parse_roles(raw: dict) -> tuple[dict[str, Role], tuple[str, ...]]:
     for name, table in raw.items():
         if not isinstance(table, dict):
             continue
-        where = f"roles.{name}"
-        roles[name] = Role(
-            name=name,
-            host=str(_require(table, "host", where)),
-            model=str(_require(table, "model", where)),
-            port=int(_require(table, "port", where)),
-        )
+        roles[name] = _parse_role(name, table)
     return roles, order
+
+
+def _parse_role(name: str, table: dict[str, Any]) -> Role:
+    where = f"roles.{name}"
+    priority = str(table.get("priority", "Normal"))
+    if priority not in PRIORITIES:
+        raise ManifestError(f"{where}: priority {priority!r} is not one of {sorted(PRIORITIES)}")
+    port = int(_require(table, "port", where))
+    if not 1024 <= port <= 65535:
+        raise ManifestError(f"{where}: port {port} is outside 1024-65535")
+    return Role(
+        name=name,
+        host=str(_require(table, "host", where)),
+        model=str(_require(table, "model", where)),
+        port=port,
+        ctx=int(table.get("ctx", 8192)),
+        threads=int(table.get("threads", 0)),
+        fit_target_mib=int(table.get("fit_target_mib", 0)),
+        priority=priority,
+        yield_to=tuple(str(x) for x in table.get("yield_to", ())),
+        args=tuple(str(x) for x in table.get("args", ())),
+    )
 
 
 def _cross_check(m: Manifest) -> None:
@@ -215,6 +263,7 @@ def parse(data: dict) -> Manifest:
         artifacts=artifacts,
     )
     _cross_check(manifest)
+    _check_llama(manifest)
     return manifest
 
 

@@ -34,10 +34,12 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   verify.py              local and over-SSH (PowerShell, no remote Python) checks
   remote.py              SSH + encoded PowerShell to any PC; admin on this PC via a hop
   distribute.py          hub -> each PC over the LAN, hashed on arrival
+  serve.py               llama-server flags per role; install / launcher / task / firewall PowerShell
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
   distribute.py          dry run by default; --go copies what each PC lacks
+  serve.py               plan | install | register | start | stop | status | remove
 tests/                   pytest, one file per module
 ```
 
@@ -45,8 +47,6 @@ Planned, one PR each:
 
 ```text
 pool mirror              copy the hub store to the SeaweedFS pool as a second source
-scripts/llama_install.py unzip the cached llama.cpp build (CUDA on ML5F3PJ, CPU elsewhere)
-scripts/serve.py         per-role llama-server args, scheduled task, bound to the Tailscale IP
 clients/                 OpenCode / Aider / Continue config generated from models.toml
                          plus a Claude Code profile (ANTHROPIC_BASE_URL -> llama-server /v1/messages)
 scripts/mirror_*.py      pip / npm / git / docs / installer mirrors (design + dry run)
@@ -70,7 +70,24 @@ python scripts/fetch.py --schedule 01:00 --window 01:00-07:00 --max-mbps 5   # n
 python scripts/verify.py --hub              # every file whole on the hub
 python scripts/distribute.py --go           # LAN only: each PC gets its files from the hub
 python scripts/verify.py --all-hosts        # every PC holds its own files
+python scripts/serve.py install             # unzip llama.cpp b13269 on each serving PC
+python scripts/serve.py register            # SYSTEM task per role, firewall to Tailscale only
+python scripts/serve.py status
 ```
+
+## Servers
+
+| Role | URL | Notes |
+| --- | --- | --- |
+| main | http://100.100.229.119:8080 | `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
+| fallback | http://100.85.216.78:8081 | CPU, 16k context |
+| autocomplete | http://100.76.121.58:8012 | FIM, `/infill` |
+| embed | http://100.76.121.58:8013 | `/v1/embeddings` |
+
+Each speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthropic API
+(`/v1/messages`), and serves a web chat UI at its root. Logs:
+`C:\offline-ai\logs\<role>.log` (the previous run in `.log.1`) and `<role>.events.log`
+(starts, exits, yields).
 
 The default set is about 21 GB (6 h at 8 Mbps). `--include-optional` adds 31 GB.
 A run interrupted for any reason resumes its `.part` file. Results go to

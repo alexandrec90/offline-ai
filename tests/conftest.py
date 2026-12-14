@@ -38,7 +38,7 @@ def manifest_data(**overrides: object) -> dict:
                 "tailscale_ip": "100.1.1.1",
                 "ram_gb": 16,
                 "vram_gb": 8,
-                "build": "cuda",
+                "build": "cpu",
                 "ssh": "",
             },
             "far-pc": {"tailscale_ip": "100.1.1.2", "ram_gb": 16, "build": "cpu", "ssh": "far-pc"},
@@ -84,6 +84,8 @@ def manifest_data(**overrides: object) -> dict:
                 "sha256": "",
                 "url": "https://example.invalid/llama.zip",
                 "hosts": ["hub-pc", "far-pc"],
+                "build": "cpu",
+                "version": "b1",
             },
         ],
     }
