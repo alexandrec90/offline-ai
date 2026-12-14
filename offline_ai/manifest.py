@@ -81,9 +81,7 @@ class Manifest:
 
     def for_host(self, host: str, include_optional: bool = False) -> list[Artifact]:
         return [
-            a
-            for a in self.artifacts
-            if host in a.hosts and (include_optional or not a.optional)
+            a for a in self.artifacts if host in a.hosts and (include_optional or not a.optional)
         ]
 
     def roles_on(self, host: str) -> list[Role]:

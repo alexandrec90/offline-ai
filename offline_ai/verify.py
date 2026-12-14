@@ -23,9 +23,7 @@ MARKER = "OFFLINE_AI_JSON:"
 SSH_TIMEOUT = 15 * 60  # hashing ~20 GB over a slow disk
 
 
-def check_local(
-    artifacts: Sequence[Artifact], root: Path, rehash: bool = False
-) -> list[Check]:
+def check_local(artifacts: Sequence[Artifact], root: Path, rehash: bool = False) -> list[Check]:
     cache = integrity.load_cache(root)
     results = [integrity.check(a, root, cache, rehash) for a in artifacts]
     if root.exists():
@@ -41,7 +39,9 @@ def remote_script(paths: Sequence[str], quick: bool) -> str:
     """PowerShell that prints one marker line of JSON: path -> {size, sha256, part}."""
     listed = ",".join(_ps_quote(p) for p in paths)
     hash_line = (
-        "" if quick else "$e.sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower();"
+        ""
+        if quick
+        else "$e.sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower();"
     )
     return (
         "$ProgressPreference='SilentlyContinue';"
@@ -166,7 +166,13 @@ def summary(rows: Sequence[tuple[str, Check]]) -> dict[str, object]:
         "ok": not bad,
         "checked": len(rows),
         "problems": [
-            {"host": h, "artifact": c.artifact_id, "state": c.state, "path": c.path, "detail": c.detail}
+            {
+                "host": h,
+                "artifact": c.artifact_id,
+                "state": c.state,
+                "path": c.path,
+                "detail": c.detail,
+            }
             for h, c in bad
         ],
         "all": [
@@ -174,4 +180,3 @@ def summary(rows: Sequence[tuple[str, Check]]) -> dict[str, object]:
             for h, c in rows
         ],
     }
-

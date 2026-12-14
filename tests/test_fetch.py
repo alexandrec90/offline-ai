@@ -158,7 +158,8 @@ def test_gate_methods_directly():
     t = [100.0]
     polls = []
     gate = quiet_gate(
-        yield_to=["D2R.exe"], monotonic=lambda: t[0],
+        yield_to=["D2R.exe"],
+        monotonic=lambda: t[0],
         tasklist=lambda: polls.append(1) or '"D2R.exe","1"',
         window=fetch.parse_window("01:00-07:00"),
     )
@@ -166,8 +167,9 @@ def test_gate_methods_directly():
     assert gate.game_running() == "D2R.exe"
     assert gate.game_running() is None and len(polls) == 1  # rate-limited
     assert gate.game_running(force=True) == "D2R.exe"
-    late = quiet_gate(clock=lambda: datetime(2026, 12, 15, 9, 0),
-                      window=fetch.parse_window("01:00-07:00"))
+    late = quiet_gate(
+        clock=lambda: datetime(2026, 12, 15, 9, 0), window=fetch.parse_window("01:00-07:00")
+    )
     assert late.stop_reason() == "outside the download window"
     assert quiet_gate().wait_while_game() is None
 
@@ -296,7 +298,9 @@ def test_run_retries_failures_then_moves_on(small_manifest, tmp_path, m1):
     slept: list[float] = []
     outcomes = fetch.run(
         fetch.plan([m1, small_manifest.artifact("zip")], tmp_path),
-        tmp_path, quiet_gate(sleep=slept.append, retries=2, retry_wait=5), flaky,
+        tmp_path,
+        quiet_gate(sleep=slept.append, retries=2, retry_wait=5),
+        flaky,
     )
     assert [o.state for o in outcomes] == [fetch.FAILED, fetch.FAILED]
     assert len(calls) == 6 and slept == [5, 5, 5, 5]
@@ -322,8 +326,9 @@ def test_throttle_sleeps_to_hold_the_cap():
 
 
 def test_schtasks_argv_registers_a_daily_windowed_go():
-    argv = fetch.schtasks_argv(r"C:\py\python.exe", r"C:\r\scripts\fetch.py", "01:00",
-                               "01:00-07:00", 6, ["--host", "x"])
+    argv = fetch.schtasks_argv(
+        r"C:\py\python.exe", r"C:\r\scripts\fetch.py", "01:00", "01:00-07:00", 6, ["--host", "x"]
+    )
     assert argv[:4] == ["schtasks", "/Create", "/F", "/TN"]
     assert argv[argv.index("/ST") + 1] == "01:00"
     tr = argv[argv.index("/TR") + 1]
@@ -347,6 +352,7 @@ def cli(tmp_path, monkeypatch):
 
 def _toml(data: dict) -> str:
     """Just enough TOML for the test manifest (tomllib cannot write)."""
+
     def val(v):
         return json.dumps(v) if not isinstance(v, bool) else str(v).lower()
 
@@ -374,7 +380,9 @@ def test_cli_is_a_dry_run_by_default(cli, capsys, monkeypatch):
     assert "dry run: nothing downloaded" in capsys.readouterr().out
     log = json.loads(mod.LOG.read_text(encoding="utf-8"))
     assert log["action"] == "plan" and {i["artifact_id"] for i in log["items"]} == {
-        "m1", "m2", "zip",
+        "m1",
+        "m2",
+        "zip",
     }
 
 
@@ -387,8 +395,18 @@ def test_cli_go_downloads_and_logs_failures(cli, monkeypatch):
         return [fetch.Outcome("m1", fetch.FAILED, 0, "boom")]
 
     monkeypatch.setattr(fetch, "run", fake_run)
-    code = mod.main(["--manifest", str(path), "--go", "--max-mbps", "4",
-                     "--window", "01:00-07:00", "--no-yield"])
+    code = mod.main(
+        [
+            "--manifest",
+            str(path),
+            "--go",
+            "--max-mbps",
+            "4",
+            "--window",
+            "01:00-07:00",
+            "--no-yield",
+        ]
+    )
     assert code == 1
     assert seen["gate"].max_mbps == 4 and seen["gate"].yield_to == ()
     log = json.loads(mod.LOG.read_text(encoding="utf-8"))

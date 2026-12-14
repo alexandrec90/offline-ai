@@ -97,12 +97,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.schedule:
             window = args.window or "01:00-07:00"
             argv_task = fetch.schtasks_argv(
-                sys.executable, str(Path(__file__).resolve()), args.schedule, window,
-                args.max_mbps, schedule_extra(args),
+                sys.executable,
+                str(Path(__file__).resolve()),
+                args.schedule,
+                window,
+                args.max_mbps,
+                schedule_extra(args),
             )
             proc = subprocess.run(argv_task, capture_output=True, text=True, check=False)
-            write_log({"action": "schedule", "argv": argv_task, "exit": proc.returncode,
-                       "output": proc.stdout + proc.stderr})
+            write_log(
+                {
+                    "action": "schedule",
+                    "argv": argv_task,
+                    "exit": proc.returncode,
+                    "output": proc.stdout + proc.stderr,
+                }
+            )
             print(f"schedule {fetch.TASK_NAME}: exit {proc.returncode}; see {LOG}")
             return proc.returncode
         root = manifest.store_root(m)
@@ -116,8 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"store: {root}  (this PC: {socket.gethostname()})")
     print(fetch.format_plan(items, args.assume_mbps))
     if not args.go:
-        write_log({"action": "plan", "root": str(root),
-                   "items": [asdict(it.check) for it in items]})
+        write_log(
+            {"action": "plan", "root": str(root), "items": [asdict(it.check) for it in items]}
+        )
         print(f"\ndry run: nothing downloaded. Add --go to fetch. Plan in {LOG}")
         return 0
     gate = fetch.Gate(
@@ -128,8 +139,14 @@ def main(argv: list[str] | None = None) -> int:
     outcomes = fetch.run(items, root, gate, cache=cache)
     integrity.save_cache(root, cache)
     failed = [o for o in outcomes if o.state == fetch.FAILED]
-    write_log({"action": "fetch", "root": str(root), "ok": not failed,
-               "outcomes": [asdict(o) for o in outcomes]})
+    write_log(
+        {
+            "action": "fetch",
+            "root": str(root),
+            "ok": not failed,
+            "outcomes": [asdict(o) for o in outcomes],
+        }
+    )
     for o in outcomes:
         print(f"{o.state:8} {o.artifact_id}  {o.detail}")
     print(f"{'FAILED' if failed else 'ok'}: see {LOG}")

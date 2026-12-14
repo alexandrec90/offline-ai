@@ -47,7 +47,9 @@ def test_parse_builds_hosts_roles_and_artifacts(small_manifest):
 def test_for_host_leaves_out_optional_unless_asked(small_manifest):
     assert [a.id for a in small_manifest.for_host("hub-pc")] == ["m1", "zip"]
     assert [a.id for a in small_manifest.for_host("hub-pc", include_optional=True)] == [
-        "m1", "alt", "zip",
+        "m1",
+        "alt",
+        "zip",
     ]
 
 
