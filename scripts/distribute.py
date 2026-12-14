@@ -69,22 +69,29 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(distribute.format_plan(transfers))
     planned = [
-        {"host": t.host, "artifact": t.artifact.id, "there": t.remote.state,
-         "hub": t.hub.state, "action": t.action, "detail": t.remote.detail}
+        {
+            "host": t.host,
+            "artifact": t.artifact.id,
+            "there": t.remote.state,
+            "hub": t.hub.state,
+            "action": t.action,
+            "detail": t.remote.detail,
+        }
         for t in transfers
     ]
-    blocked = [p for p in planned if p["action"] in (distribute.HUB_MISSING, distribute.UNREACHABLE)]
+    blocked = [
+        p for p in planned if p["action"] in (distribute.HUB_MISSING, distribute.UNREACHABLE)
+    ]
     if not args.go:
         write_log({"action": "plan", "ok": not blocked, "transfers": planned})
         print(f"\ndry run: nothing copied. Add --go to send. Plan in {LOG}")
         return 0
-    results = [
-        distribute.send(t, m, root) for t in transfers if t.action == distribute.SEND
-    ]
+    results = [distribute.send(t, m, root) for t in transfers if t.action == distribute.SEND]
     failed = [r for r in results if r.state != distribute.SENT]
     ok = not failed and not blocked
-    write_log({"action": "send", "ok": ok, "transfers": planned,
-               "results": [asdict(r) for r in results]})
+    write_log(
+        {"action": "send", "ok": ok, "transfers": planned, "results": [asdict(r) for r in results]}
+    )
     for r in results:
         print(f"{r.state:8} {r.host:18} {r.artifact_id}  {r.detail}")
     print(f"{'ok' if ok else 'PROBLEMS'}: {len(results)} sent or tried; see {LOG}")

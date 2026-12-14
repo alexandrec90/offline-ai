@@ -87,8 +87,7 @@ def prepare_script(path: str, size: int) -> str:
         f"$p={q};$d=Split-Path -Parent $p;"
         "New-Item -ItemType Directory -Force -Path $d | Out-Null;"
         "Remove-Item -LiteralPath ($p + '.part') -Force -ErrorAction SilentlyContinue;"
-        "$free=(Get-PSDrive -Name $p.Substring(0,1)).Free;"
-        + remote.emit("@{free=$free}")
+        "$free=(Get-PSDrive -Name $p.Substring(0,1)).Free;" + remote.emit("@{free=$free}")
     )
 
 

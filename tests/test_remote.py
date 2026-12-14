@@ -57,8 +57,9 @@ def test_route_to_this_pc_hops_out_and_back_for_an_admin_token():
     assert rt == remote.Route("alexa@100.1.1.1", "far-pc")
     argv = rt.argv("powershell -EncodedCommand X")
     assert argv[:-1] == ["ssh", *remote.SSH_OPTS, "far-pc"]
-    assert argv[-1] == " ".join(["ssh", *remote.SSH_OPTS, "alexa@100.1.1.1",
-                                 "powershell -EncodedCommand X"])
+    assert argv[-1] == " ".join(
+        ["ssh", *remote.SSH_OPTS, "alexa@100.1.1.1", "powershell -EncodedCommand X"]
+    )
     with pytest.raises(remote.RemoteError):
         rt.scp_argv("a", "b")
 

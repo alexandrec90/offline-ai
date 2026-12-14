@@ -19,8 +19,14 @@ def _script(argv: list[str]) -> str:
 class FarPC:
     """Answers the three PowerShell scripts and scp the way a Windows host would."""
 
-    def __init__(self, have: dict[str, int] | None = None, free: int = 10**12,
-                 arrives_sha: str = PAYLOAD_SHA, scp_code: int = 0, reachable: bool = True):
+    def __init__(
+        self,
+        have: dict[str, int] | None = None,
+        free: int = 10**12,
+        arrives_sha: str = PAYLOAD_SHA,
+        scp_code: int = 0,
+        reachable: bool = True,
+    ):
         self.have = have or {}
         self.free = free
         self.arrives_sha = arrives_sha
@@ -117,9 +123,12 @@ def test_send_reports_scp_failure_and_a_corrupt_arrival(hub):
 
 def test_send_turns_a_dropped_ssh_into_a_failure(hub):
     m, root = hub
-    t = distribute.Transfer("far-pc", m.artifact("zip"),
-                            integrity.Check("zip", "p", integrity.MISSING, 0, 3),
-                            integrity.Check("zip", "p", integrity.OK, 3, 3))
+    t = distribute.Transfer(
+        "far-pc",
+        m.artifact("zip"),
+        integrity.Check("zip", "p", integrity.MISSING, 0, 3),
+        integrity.Check("zip", "p", integrity.OK, 3, 3),
+    )
     result = distribute.send(t, m, root, runner=FarPC(reachable=False))
     assert result.state == distribute.FAILED and "timed out" in result.detail
 
@@ -157,7 +166,9 @@ def test_target_hosts_excludes_the_hub_and_needs_one(cli):
 
 def test_cli_dry_run_sends_nothing(cli, monkeypatch, capsys):
     real_plan = distribute.plan
-    monkeypatch.setattr(distribute, "plan", lambda mm, hosts, r, opt: real_plan(mm, hosts, r, opt, FarPC()))
+    monkeypatch.setattr(
+        distribute, "plan", lambda mm, hosts, r, opt: real_plan(mm, hosts, r, opt, FarPC())
+    )
     monkeypatch.setattr(distribute, "send", lambda *a, **k: pytest.fail("dry run sent"))
     assert cli.main([]) == 0
     assert "dry run" in capsys.readouterr().out
@@ -167,7 +178,9 @@ def test_cli_dry_run_sends_nothing(cli, monkeypatch, capsys):
 def test_cli_go_sends_and_reports(cli, hub, monkeypatch):
     m, root = hub
     real_plan = distribute.plan
-    monkeypatch.setattr(distribute, "plan", lambda mm, hosts, r, opt: real_plan(mm, hosts, r, opt, FarPC()))
+    monkeypatch.setattr(
+        distribute, "plan", lambda mm, hosts, r, opt: real_plan(mm, hosts, r, opt, FarPC())
+    )
     sent = []
 
     def fake_send(t, mm, r):
