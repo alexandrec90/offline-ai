@@ -99,7 +99,9 @@ args = [
 host = "desktop-900mt6f"
 model = "qwen2.5-coder-7b"
 port = 8081
-ctx = 16384
+# Same window as main: the router may hand either one the same conversation. The q8_0
+# KV cache for 32k tokens of a 7B model is about 1 GB of the laptop's 16 GB.
+ctx = 32768
 threads = 4
 args = [
   "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",

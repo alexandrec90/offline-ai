@@ -15,7 +15,8 @@
 - [ ] Mirror the hub store to the SeaweedFS pool as a second source
 - [x] llama.cpp install from the cached zip, `llama-server` per role as a scheduled task on the Tailscale IP
 - [ ] Once weights are fetched: measure main's tokens/s and tune `fit_target_mib` / `ctx`
-- [ ] Client config: OpenCode, Aider, Continue; Claude Code profile and its limits
+- [x] Client config: OpenCode, Aider, Continue; Claude Code profile and its limits
+- [ ] Measure Claude Code tokens/s and its system-prompt size on `main` once the weights are in; adjust the README's numbers
 - [ ] Offline supplies (design + dry run): pip/npm mirrors, git bare mirrors, Kiwix/DevDocs, installer cache
 - [ ] `scripts/healthcheck.py` with the network off
 - [ ] `RUNBOOK.md`

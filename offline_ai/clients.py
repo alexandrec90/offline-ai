@@ -1,0 +1,257 @@
+"""Client configs for Claude Code, OpenCode, Aider and Continue, built from models.toml.
+
+Every chat client points at the local failover router (`http://127.0.0.1:8090`), so the
+fallback order lives in one place. Autocomplete and embeddings go straight to their
+servers on b9fc8vp, which have no fallback.
+
+The rendered files are committed under `clients/` (a test fails when they drift from
+this module), and `scripts/clients.py install` puts them on each client PC.
+
+**Claude Code is a profile, never a change to `~/.claude`:** run
+`claude --settings C:\\offline-ai\\clients\\claude-code\\settings.json`, and plain
+`claude` keeps working against Anthropic as before.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PureWindowsPath
+from typing import Any
+
+from offline_ai import remote
+from offline_ai.manifest import Manifest
+
+API_KEY = "offline"  # llama-server has no key; clients insist on a non-empty one
+MAX_OUTPUT = 8192
+
+
+@dataclass(frozen=True)
+class ClientFile:
+    tool: str
+    repo_path: str  # under clients/, also its path under <store>\clients
+    home_path: str = ""  # where the tool reads it, under %USERPROFILE%; "" = profile only
+
+
+FILES = (
+    ClientFile("claude-code", "claude-code/settings.json"),
+    ClientFile("opencode", "opencode/opencode.json", ".config/opencode/opencode.json"),
+    ClientFile("aider", "aider/.aider.conf.yml", ".aider.conf.yml"),
+    ClientFile("aider", "aider/.aider.model.metadata.json", ".aider.model.metadata.json"),
+    ClientFile("continue", "continue/config.yaml", ".continue/config.yaml"),
+)
+
+
+def router_base(m: Manifest) -> str:
+    return f"http://127.0.0.1:{m.router_port}"
+
+
+def chat_context(m: Manifest) -> int:
+    """The window every chat server in the fallback chain can hold."""
+    return min(m.roles[name].ctx for name in m.fallback_order)
+
+
+def role_url(m: Manifest, role: str) -> str:
+    r = m.roles[role]
+    return f"http://{m.hosts[r.host].tailscale_ip}:{r.port}"
+
+
+def claude_settings(m: Manifest) -> dict[str, Any]:
+    model = m.fallback_order[0]
+    return {
+        "env": {
+            "ANTHROPIC_BASE_URL": router_base(m),
+            "ANTHROPIC_AUTH_TOKEN": API_KEY,
+            "ANTHROPIC_MODEL": model,
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
+            "ANTHROPIC_SMALL_FAST_MODEL": model,
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(MAX_OUTPUT),
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "DISABLE_AUTOUPDATER": "1",
+            "DISABLE_TELEMETRY": "1",
+            "DISABLE_ERROR_REPORTING": "1",
+            "API_TIMEOUT_MS": "900000",
+        }
+    }
+
+
+def opencode_config(m: Manifest) -> dict[str, Any]:
+    model = m.fallback_order[0]
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "autoupdate": False,
+        "share": "disabled",
+        "provider": {
+            "offline": {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": "Offline (local router)",
+                "options": {"baseURL": router_base(m) + "/v1", "apiKey": API_KEY},
+                "models": {
+                    model: {
+                        "name": "Local coder (main, else fallback)",
+                        "tool_call": True,
+                        "limit": {"context": chat_context(m), "output": MAX_OUTPUT},
+                    }
+                },
+            }
+        },
+        "model": f"offline/{model}",
+        "small_model": f"offline/{model}",
+    }
+
+
+def aider_conf(m: Manifest) -> dict[str, Any]:
+    model = f"openai/{m.fallback_order[0]}"
+    return {
+        "model": model,
+        "weak-model": model,
+        "openai-api-base": router_base(m) + "/v1",
+        "openai-api-key": API_KEY,
+        "check-update": False,
+        "analytics-disable": True,
+        "show-release-notes": False,
+        "show-model-warnings": False,
+    }
+
+
+def aider_metadata(m: Manifest) -> dict[str, Any]:
+    return {
+        f"openai/{m.fallback_order[0]}": {
+            "max_input_tokens": chat_context(m),
+            "max_output_tokens": MAX_OUTPUT,
+            "input_cost_per_token": 0,
+            "output_cost_per_token": 0,
+            "litellm_provider": "openai",
+            "mode": "chat",
+        }
+    }
+
+
+def continue_config(m: Manifest) -> dict[str, Any]:
+    models: list[dict[str, Any]] = [
+        {
+            "name": "Local coder (router)",
+            "provider": "openai",
+            "model": m.fallback_order[0],
+            "apiBase": router_base(m) + "/v1",
+            "apiKey": API_KEY,
+            "roles": ["chat", "edit", "apply"],
+            "defaultCompletionOptions": {"contextLength": chat_context(m), "maxTokens": MAX_OUTPUT},
+        }
+    ]
+    if "autocomplete" in m.roles:
+        models.append(
+            {
+                "name": "Autocomplete",
+                "provider": "llama.cpp",
+                "model": m.roles["autocomplete"].model,
+                "apiBase": role_url(m, "autocomplete"),
+                "roles": ["autocomplete"],
+            }
+        )
+    if "embed" in m.roles:
+        models.append(
+            {
+                "name": "Embeddings",
+                "provider": "openai",
+                "model": "embed",
+                "apiBase": role_url(m, "embed") + "/v1",
+                "apiKey": API_KEY,
+                "roles": ["embed"],
+            }
+        )
+    return {"name": "offline-ai", "version": "1.0.0", "schema": "v1", "models": models}
+
+
+def _scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return str(value)
+    return json.dumps(str(value))  # a JSON string is a valid YAML double-quoted scalar
+
+
+def to_yaml(value: Any, indent: int = 0) -> str:
+    """Block-style YAML for dicts, lists and scalars: enough for these configs."""
+    pad = "  " * indent
+    lines: list[str] = []
+    if isinstance(value, Mapping):
+        for k, v in value.items():
+            if isinstance(v, Mapping | list) and v:
+                lines.append(f"{pad}{k}:")
+                lines.append(to_yaml(v, indent + 1))
+            else:
+                empty = "{}" if isinstance(v, Mapping) else "[]"
+                lines.append(f"{pad}{k}: {empty if isinstance(v, Mapping | list) else _scalar(v)}")
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, Mapping):
+                body = to_yaml(item, indent + 1).splitlines()
+                lines.append(f"{pad}- {body[0].lstrip()}")
+                lines.extend(body[1:])
+            else:
+                lines.append(f"{pad}- {_scalar(item)}")
+    return "\n".join(lines)
+
+
+HEADER = "Generated from models.toml by scripts/clients.py: edit models.toml, then re-render."
+
+
+def render(m: Manifest) -> dict[str, str]:
+    """clients/-relative path -> file content."""
+    def as_json(obj: Any) -> str:
+        return json.dumps(obj, indent=2) + "\n"
+
+    def as_yaml(obj: Any) -> str:
+        return f"# {HEADER}\n" + to_yaml(obj) + "\n"
+
+    return {
+        "claude-code/settings.json": as_json(claude_settings(m)),
+        "opencode/opencode.json": as_json(opencode_config(m)),
+        "aider/.aider.conf.yml": as_yaml(aider_conf(m)),
+        "aider/.aider.model.metadata.json": as_json(aider_metadata(m)),
+        "continue/config.yaml": as_yaml(continue_config(m)),
+    }
+
+
+def store_dir(m: Manifest) -> str:
+    return str(PureWindowsPath(m.store_root) / "clients")
+
+
+def place_script(m: Manifest, files: Sequence[ClientFile]) -> str:
+    """On the client: copy each config from the store to where its tool reads it, unless
+    a file is already there; then that one is left alone and reported, never overwritten."""
+    homed = [f for f in files if f.home_path]
+    # Two parallel arrays, not an array of pairs: PowerShell flattens @(@('a','b')).
+    sources = ",".join(remote.ps_quote(str(PureWindowsPath(store_dir(m)) / f.repo_path)) for f in homed)
+    targets = ",".join(remote.ps_quote(f.home_path.replace("/", "\\")) for f in homed)
+    return (
+        f"$src=@({sources});$rel=@({targets});$placed=@();$kept=@();"
+        "for ($i=0; $i -lt $src.Count; $i++) {"
+        "$dst=Join-Path $env:USERPROFILE $rel[$i];"
+        "if (Test-Path -LiteralPath $dst) { $kept+=$dst; continue };"
+        "New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null;"
+        "Copy-Item -LiteralPath $src[$i] -Destination $dst; $placed+=$dst };"
+        + remote.emit("@{placed=$placed;kept=$kept}")
+    )
+
+
+def place_local(files: Sequence[ClientFile], store: Path, home: Path) -> dict[str, list[str]]:
+    """This PC: the same rule as `place_script`, done directly."""
+    placed: list[str] = []
+    kept: list[str] = []
+    for f in files:
+        if not f.home_path:
+            continue
+        dst = home / f.home_path
+        if dst.exists():
+            kept.append(str(dst))
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(store / f.repo_path, dst)
+        placed.append(str(dst))
+    return {"placed": placed, "kept": kept}

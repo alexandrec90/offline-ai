@@ -1,0 +1,30 @@
+# Generated from models.toml by scripts/clients.py: edit models.toml, then re-render.
+name: "offline-ai"
+version: "1.0.0"
+schema: "v1"
+models:
+  - name: "Local coder (router)"
+    provider: "openai"
+    model: "main"
+    apiBase: "http://127.0.0.1:8090/v1"
+    apiKey: "offline"
+    roles:
+      - "chat"
+      - "edit"
+      - "apply"
+    defaultCompletionOptions:
+      contextLength: 32768
+      maxTokens: 8192
+  - name: "Autocomplete"
+    provider: "llama.cpp"
+    model: "qwen2.5-coder-1.5b"
+    apiBase: "http://100.76.121.58:8012"
+    roles:
+      - "autocomplete"
+  - name: "Embeddings"
+    provider: "openai"
+    model: "embed"
+    apiBase: "http://100.76.121.58:8013/v1"
+    apiKey: "offline"
+    roles:
+      - "embed"

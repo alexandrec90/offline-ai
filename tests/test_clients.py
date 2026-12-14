@@ -1,0 +1,194 @@
+"""`offline_ai.clients` and `scripts/clients.py`: rendered configs and their install."""
+
+from __future__ import annotations
+
+import base64
+import json
+
+import pytest
+from conftest import REPO_ROOT, load_script
+
+from offline_ai import clients, manifest, remote
+
+
+@pytest.fixture(scope="module")
+def real():
+    return manifest.load()
+
+
+def test_the_committed_clients_folder_matches_models_toml(real):
+    """Edit models.toml, then `python scripts/clients.py render`: never the files."""
+    for rel, text in clients.render(real).items():
+        path = REPO_ROOT / "clients" / rel
+        assert path.read_text(encoding="utf-8") == text, f"clients/{rel} is stale"
+
+
+def test_claude_code_profile_points_every_model_at_the_router(real):
+    env = clients.claude_settings(real)["env"]
+    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8090"
+    models = {k: v for k, v in env.items() if k.endswith("_MODEL")}
+    assert set(models.values()) == {"main"} and len(models) == 5
+    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+
+
+def test_chat_context_is_the_smallest_in_the_fallback_chain(real):
+    assert clients.chat_context(real) == 32768
+    m = manifest.parse(_with_fallback_ctx(real, 4096))
+    assert clients.chat_context(m) == 4096
+
+
+def _with_fallback_ctx(real, ctx):
+    import tomllib
+
+    data = tomllib.loads((REPO_ROOT / "models.toml").read_text(encoding="utf-8"))
+    data["roles"]["fallback"]["ctx"] = ctx
+    return data
+
+
+def test_opencode_and_aider_use_the_router_and_the_window(real):
+    oc = clients.opencode_config(real)
+    provider = oc["provider"]["offline"]
+    assert provider["options"]["baseURL"] == "http://127.0.0.1:8090/v1"
+    assert provider["models"]["main"]["limit"] == {"context": 32768, "output": 8192}
+    assert oc["model"] == "offline/main" and oc["autoupdate"] is False
+    assert clients.aider_conf(real)["openai-api-base"] == "http://127.0.0.1:8090/v1"
+    assert clients.aider_metadata(real)["openai/main"]["max_input_tokens"] == 32768
+
+
+def test_continue_sends_autocomplete_and_embeddings_straight_to_b9(real):
+    models = {mdl["roles"][0]: mdl for mdl in clients.continue_config(real)["models"]}
+    assert models["chat"]["apiBase"] == "http://127.0.0.1:8090/v1"
+    assert models["autocomplete"]["apiBase"] == "http://100.76.121.58:8012"
+    assert models["autocomplete"]["model"] == "qwen2.5-coder-1.5b"
+    assert models["embed"]["apiBase"] == "http://100.76.121.58:8013/v1"
+    assert clients.role_url(real, "embed") == "http://100.76.121.58:8013"
+
+
+def test_continue_without_b9_roles_has_chat_only(small_manifest):
+    assert [mdl["roles"] for mdl in clients.continue_config(small_manifest)["models"]] == [
+        ["chat", "edit", "apply"]
+    ]
+
+
+def test_to_yaml_shapes():
+    text = clients.to_yaml(
+        {"a": "x", "b": True, "c": 3, "d": [], "e": {}, "f": ["p", "q"],
+         "g": [{"k": 1, "l": ["z"]}], "h": {"i": False}}
+    )
+    assert text.splitlines() == [
+        'a: "x"', "b: true", "c: 3", "d: []", "e: {}", "f:", '  - "p"', '  - "q"',
+        "g:", "  - k: 1", "    l:", '      - "z"', "h:", "  i: false",
+    ]
+
+
+def test_router_base_and_store_dir(real):
+    assert clients.router_base(real) == "http://127.0.0.1:8090"
+    assert clients.store_dir(real) == r"C:\offline-ai\clients"
+
+
+def test_place_script_never_overwrites(real):
+    script = clients.place_script(real, clients.FILES)
+    assert "if (Test-Path -LiteralPath $dst) { $kept+=$dst; continue }" in script
+    assert r"'.config\opencode\opencode.json'" in script
+    assert "claude-code" not in script, "Claude Code is a profile, never placed in ~/.claude"
+    remote.ps_command(script)
+
+
+def test_place_local_keeps_existing_configs(tmp_path):
+    store, home = tmp_path / "store", tmp_path / "home"
+    files = [clients.ClientFile("t", "t/a.json", ".t/a.json"),
+             clients.ClientFile("t", "t/b.json", ".t/b.json"),
+             clients.ClientFile("p", "p/profile.json")]
+    for f in files:
+        (store / f.repo_path).parent.mkdir(parents=True, exist_ok=True)
+        (store / f.repo_path).write_text("new", encoding="utf-8")
+    (home / ".t").mkdir(parents=True)
+    (home / ".t" / "b.json").write_text("mine", encoding="utf-8")
+    out = clients.place_local(files, store, home)
+    assert out == {"placed": [str(home / ".t" / "a.json")], "kept": [str(home / ".t" / "b.json")]}
+    assert (home / ".t" / "b.json").read_text(encoding="utf-8") == "mine"
+
+
+# --- scripts/clients.py -------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch):
+    mod = load_script("clients")
+    monkeypatch.setattr(mod, "LOG", tmp_path / "logs" / "clients.json")
+    monkeypatch.setattr(mod, "CLIENTS_DIR", tmp_path / "clients")
+    return mod
+
+
+def test_check_then_render_then_check(cli, capsys):
+    assert cli.build_parser().parse_args([]).action == "check"
+    assert cli.main(["check"]) == 1
+    assert "stale" in capsys.readouterr().out
+    assert cli.main(["render"]) == 0
+    assert cli.main(["check"]) == 0
+    assert json.loads(cli.LOG.read_text(encoding="utf-8"))["ok"] is True
+
+
+def test_stale_and_write_all(cli, tmp_path):
+    rendered = {"x/a.txt": "one\n", "b.txt": "two\n"}
+    assert cli.stale(rendered, tmp_path / "f") == ["x/a.txt", "b.txt"]
+    cli.write_all(rendered, tmp_path / "f")
+    assert cli.stale(rendered, tmp_path / "f") == []
+    (tmp_path / "f" / "b.txt").write_text("changed", encoding="utf-8")
+    assert cli.stale(rendered, tmp_path / "f") == ["b.txt"]
+
+
+class FakeClient:
+    def __init__(self, scp_code: int = 0):
+        self.scp_code = scp_code
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, timeout):
+        self.calls.append(argv)
+        if argv[0] == "scp":
+            return self.scp_code, "" if self.scp_code == 0 else "denied"
+        return 0, remote.MARKER + json.dumps({"placed": ["a"], "kept": [], "ok": True})
+
+
+def test_install_on_another_pc_copies_every_file_then_places(cli, real):
+    fake = FakeClient()
+    out = cli.install_one(real, "alex-pc", "desktop-ml5f3pj", clients.render(real), fake)
+    assert out["placed"] == ["a"]
+    scps = [c[-1] for c in fake.calls if c[0] == "scp"]
+    assert "alex-pc:C:/offline-ai/clients/claude-code/settings.json" in scps and len(scps) == 5
+    place = base64.b64decode(fake.calls[-1][-1].rsplit(" ", 1)[1]).decode("utf-16-le")
+    assert "$env:USERPROFILE" in place
+
+
+def test_install_here_writes_the_store_and_places_locally(cli, real, tmp_path, monkeypatch):
+    monkeypatch.setattr(clients, "store_dir", lambda m: str(tmp_path / "store"))
+    monkeypatch.setattr(cli.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    out = cli.install_one(real, "desktop-ml5f3pj", "desktop-ml5f3pj", clients.render(real))
+    assert (tmp_path / "store" / "claude-code" / "settings.json").exists()
+    assert len(out["placed"]) == 4 and out["kept"] == []
+
+
+def test_install_all_reports_failures_and_unknown_clients(cli, real, monkeypatch):
+    def boom(m, host, here, rendered):
+        raise remote.RemoteError("ssh alex-pc exit 255")
+
+    monkeypatch.setattr(cli, "install_one", boom)
+    results = cli.install_all(real, ["alex-pc"], {})
+    assert cli.failed(results) == results
+    with pytest.raises(manifest.ManifestError, match="not a client"):
+        cli.install_all(real, ["desktop-b9fc8vp"], {})
+    assert cli.failed([{"host": "h", "result": {"placed": []}}]) == []
+
+
+def test_main_install_and_error_paths(cli, monkeypatch):
+    monkeypatch.setattr(cli, "install_all", lambda m, hosts, r: [{"host": "alex-pc", "result": {"error": "x"}}])
+    assert cli.main(["install"]) == 1
+    assert json.loads(cli.LOG.read_text(encoding="utf-8"))["ok"] is False
+    monkeypatch.setattr(cli, "install_all", lambda m, hosts, r: (_ for _ in ()).throw(OSError("disk")))
+    assert cli.main(["install"]) == 2
+
+
+def test_check_and_write_log(cli):
+    cli.write_log({"a": 1})
+    assert json.loads(cli.LOG.read_text(encoding="utf-8")) == {"a": 1}
+    assert cli.check({}) == 0
