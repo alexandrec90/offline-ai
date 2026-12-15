@@ -57,12 +57,10 @@ scripts/
 tests/                   pytest, one file per module
 ```
 
-Planned, one PR each:
+**When the internet is down, follow [`RUNBOOK.md`](RUNBOOK.md)**: bringing it all up, which
+tool to open, and restoring a PC.
 
-```text
-pool mirror              copy the hub store to the SeaweedFS pool as a second source
-RUNBOOK.md               bringing it all up with no internet and no Claude
-```
+Planned: copying the hub store to the SeaweedFS pool as a second source.
 
 ## Store
 

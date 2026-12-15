@@ -1,0 +1,268 @@
+# Runbook: coding with no internet and no Claude
+
+For a person sitting at ML5F3PJ. Do the steps in order and stop when step 5 says `ok`.
+Every `python scripts/...` command runs in PowerShell from the checkout:
+
+```powershell
+cd C:\Users\alexa\vs-code\offline-ai
+```
+
+Each script also writes what it found to a file under `logs\`, and prints that path.
+
+## Before an outage
+
+The models, llama.cpp and the mirrors have to be downloaded while there is internet.
+This tells you what is missing:
+
+```powershell
+python scripts/healthcheck.py
+```
+
+`not-yet-installed` lines are the things that will not be there when you need them. The
+README's "Downloading" and "Offline supplies" sections have the commands that fetch them.
+Install the tools you want (VS Code with Continue, Aider, OpenCode) beforehand too, and
+open each one once.
+
+**Once the internet is down, do not restart a PC, log out of Tailscale or restart it
+unless you have to.** A running Tailscale keeps its connections to the other PCs. One that
+starts with no internet may not find them, or even its own address.
+
+## 1. Power on and check Tailscale
+
+Turn on the PCs you need. Only the first is essential:
+
+| PC | What it gives you |
+| --- | --- |
+| desktop-ml5f3pj (this one) | `main`, the better model, and the mirrors |
+| desktop-900mt6f | `fallback`, the slower model |
+| desktop-b9fc8vp | autocomplete and code search |
+| alex-pc | a second PC to code on; the scripts also go through it to administer this PC |
+
+Then:
+
+```powershell
+tailscale status
+```
+
+Every PC that is on should be listed and not `offline`. If this PC has no Tailscale
+address, or the others do not answer after a restart, go to
+[Tailscale does not come up](#tailscale-does-not-come-up).
+
+## 2. Are the files there?
+
+```powershell
+python scripts/verify.py --all-hosts
+```
+
+It reads every model in full, so it can take several minutes; add `--quick` to compare
+sizes only. `missing` or `bad-hash` on another PC: send the file again from this one with
+`python scripts/distribute.py --go`. `unreachable`: that PC is off, or not on Tailscale.
+
+## 3. Are the servers running?
+
+```powershell
+python scripts/serve.py status
+```
+
+Each role should say `"listening": true`. If one does not, and D2R is not running:
+
+```powershell
+python scripts/serve.py start --role main
+```
+
+A server starts by itself when its PC boots, and needs a minute or more to load its model.
+If it keeps stopping, read `C:\offline-ai\logs\<role>.log` on its PC.
+
+If alex-pc is off, `main` shows an SSH error here even when it is fine, because this PC is
+checked by way of alex-pc. Step 5 does not need alex-pc.
+
+## 4. Is the router running?
+
+The router is what your tools talk to, at `http://127.0.0.1:8090`. It sends each request
+to `main`, or to `fallback` when `main` does not answer.
+
+```powershell
+python scripts/router.py status
+```
+
+`"running": true` is what you want. If not, start its task, which otherwise starts when
+you log on:
+
+```powershell
+Start-ScheduledTask offline-ai-router
+```
+
+If alex-pc is off, this PC shows an SSH error here too. Open
+<http://127.0.0.1:8090/router/status> in a browser instead.
+
+## 5. Does it all work?
+
+```powershell
+python scripts/healthcheck.py
+```
+
+| Word | Meaning |
+| --- | --- |
+| `ok` | it was tried just now and it works |
+| `not-yet-installed` | it was never put there; the rest works without it |
+| `fail` | it is installed and does not work; the line says why |
+
+The last line starts with `ok` when nothing installed fails. While D2R runs, `main` is a
+`fail` that says so, and that is expected.
+
+## Which tool for what
+
+| You want to | Open |
+| --- | --- |
+| ask a question | the chat page in a browser: <http://100.100.229.119:8082> (`main`) or <http://100.85.216.78:8081> (`fallback`) |
+| write code with suggestions as you type, or ask about the open file | VS Code with the Continue extension |
+| have a few files changed from a terminal | `aider`, in the project's folder |
+| hand over a small task, step by step | `opencode`, or the Claude Code profile below |
+| read documentation | Kiwix, below |
+
+OpenCode fetches an npm package the first time it starts, and the mirror cannot serve that
+yet. Offline it works only if you have already started it once with internet.
+
+Continue, Aider and OpenCode use the local models only if their settings came from this
+repository. `python scripts/clients.py install` puts the settings in place where a tool
+has none, and leaves existing ones alone. The copies are in `C:\offline-ai\clients`.
+
+### Claude Code against the local model
+
+```powershell
+claude --settings C:\offline-ai\clients\claude-code\settings.json
+```
+
+Plain `claude` still goes to Anthropic and does not work offline. With the profile:
+
+- There is one model, whatever `/model` says, and it is far weaker than Claude. Expect
+  broken tool calls, and loops on long tasks. Ask for one small change at a time.
+- It remembers much less (32k tokens, not 200k), so it summarises early and often. Start a
+  new session for each task.
+- No web search, no images, no extended thinking.
+- The first answer is slow, because it reads a long prompt first.
+
+### Documentation
+
+Unzip `C:\offline-ai\cache\installers\kiwix-tools_win-x86_64-3.8.1.zip` once. Then, from
+the unzipped folder, run this and open <http://127.0.0.1:8095>:
+
+```powershell
+.\kiwix-serve.exe --port 8095 (Get-ChildItem C:\offline-ai\docs\*.zim).FullName
+```
+
+### Packages and code
+
+```powershell
+pip install --index-url file:///C:/offline-ai/mirror/pip/simple <package>
+git clone C:/offline-ai/git/<name>.git
+```
+
+For npm, serve the mirror in one window:
+
+```powershell
+python -m http.server 8096 --bind 127.0.0.1 --directory C:\offline-ai\mirror\npm
+```
+
+and install in another, in a project that has a `package-lock.json`:
+
+```powershell
+npm ci --registry http://127.0.0.1:8096
+```
+
+`npm install <name>` does not work offline yet: the mirror has the packages but not the
+lists of their versions.
+
+## When `main` is down
+
+**D2R is running.** This is on purpose: the game needs the graphics card. `main` stops
+within seconds of D2R starting, and comes back by itself after you quit, once the model
+has loaded again. Your tools need no change, because the router uses `fallback` meanwhile.
+
+**Answers are slow.** You are probably on `fallback`: a smaller model on a laptop
+processor, a few words a second. Ask shorter questions and attach fewer files. Open
+<http://127.0.0.1:8090/router/status> to see which servers the router thinks are up.
+
+**D2R is not running and `main` is still down.** Restart it, wait two minutes, then repeat
+step 5:
+
+```powershell
+python scripts/serve.py stop --role main
+python scripts/serve.py start --role main
+```
+
+**Both are down.** Tools get the error `no backend answered`. Check that desktop-900mt6f
+is on and awake, then go back to step 1.
+
+## Tailscale does not come up
+
+The servers listen only on Tailscale addresses, so without Tailscale nothing finds them.
+This PC can still run `main` for itself:
+
+1. Print the command that starts it:
+
+   ```powershell
+   python scripts/serve.py plan --role main
+   ```
+
+2. Run that command in its own window with `--host 100.100.229.119` changed to
+   `--host 127.0.0.1`. Leave the window open. Close D2R first.
+3. The chat page is now <http://127.0.0.1:8082>.
+4. For the other tools, edit `C:\offline-ai\run\router.json`, changing
+   `http://100.100.229.119:8082` to `http://127.0.0.1:8082`, then restart the router:
+
+   ```powershell
+   Stop-ScheduledTask offline-ai-router
+   Start-ScheduledTask offline-ai-router
+   ```
+
+When Tailscale is back, close that window and run `python scripts/router.py install`,
+which puts the normal addresses back.
+
+## Restoring a PC
+
+The hub (this PC) holds the installers, every PC's models and the mirrors. `<pc>` below is
+the PC's name in `models.toml`, such as `desktop-b9fc8vp`.
+
+**Signing a reinstalled PC in to Tailscale needs the internet.** Until it can sign in,
+the rest of the PCs carry on without it.
+
+1. Copy `C:\offline-ai\cache\installers` from the hub to a USB stick.
+2. On the new PC, install Python, Git, OpenSSH and Tailscale from it. Sign in to
+   Tailscale. A PC you code on also needs Node and VS Code.
+3. Let the hub in: add the hub's public key (`C:\Users\alexa\.ssh\id_*.pub`) to
+   `C:\ProgramData\ssh\administrators_authorized_keys` on the new PC. On the hub,
+   `ssh <pc> hostname` must then answer without asking for a password.
+4. Compare the new PC's `tailscale ip -4` with its `tailscale_ip` in `models.toml`. If it
+   changed, correct it there, then run `python scripts/clients.py render`.
+5. On the hub, send the files and check them:
+
+   ```powershell
+   python scripts/distribute.py --host <pc>
+   python scripts/distribute.py --host <pc> --go
+   python scripts/verify.py --host <pc>
+   scp -r C:/offline-ai/git <pc>:C:/offline-ai/
+   ```
+
+   The first only lists what would be sent.
+6. If the PC runs a server (any but alex-pc):
+
+   ```powershell
+   python scripts/serve.py install --host <pc>
+   python scripts/serve.py register --host <pc>
+   ```
+
+7. If it is a PC you code on (alex-pc), or its address changed in step 4:
+
+   ```powershell
+   python scripts/router.py install
+   python scripts/clients.py install
+   ```
+
+8. Finish with `python scripts/healthcheck.py`.
+
+**If the hub itself is lost,** its models and the pip, npm, docs and installer mirrors go
+with it, because no second copy exists yet. Every other PC has the git mirrors, and each
+keeps its own model, so `fallback` and autocomplete go on working. Get this repository
+back with `git clone` from `C:\offline-ai\git\offline-ai.git` on any of them. The rest
+waits for the internet: the README's "Downloading" section rebuilds it.
