@@ -44,6 +44,8 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   npm_mirror.py          the tarballs the projects lock
   git_mirror.py          bare mirrors: from local clones or GitHub, then bundles over the LAN
   lookup.py              cached registry metadata (release files, tarball sizes)
+  healthcheck.py         does each server, the router and each client config answer?
+  mirror_check.py        does each mirror install one small package, or clone?
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
@@ -51,6 +53,7 @@ scripts/
   serve.py               plan | install | register | start | stop | status | remove
   router.py              plan | install | status (the router on each client PC)
   mirror_*.py            pip, npm, git, docs, installers: dry run by default; --go fetches
+  healthcheck.py         every installed piece: ok, fail or not-yet-installed; works unplugged
 tests/                   pytest, one file per module
 ```
 
@@ -58,7 +61,6 @@ Planned, one PR each:
 
 ```text
 pool mirror              copy the hub store to the SeaweedFS pool as a second source
-scripts/healthcheck.py   with the network off: the model answers, a client connects, a mirror installs
 RUNBOOK.md               bringing it all up with no internet and no Claude
 ```
 
@@ -133,7 +135,7 @@ mirror, docs and installers live on the hub only.
 
 | Role | URL | Notes |
 | --- | --- | --- |
-| main | http://100.100.229.119:8080 | `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
+| main | http://100.100.229.119:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
 | fallback | http://100.85.216.78:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
 | autocomplete | http://100.76.121.58:8012 | FIM, `/infill` |
 | embed | http://100.76.121.58:8013 | `/v1/embeddings` |

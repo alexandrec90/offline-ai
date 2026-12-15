@@ -198,6 +198,50 @@ def to_yaml(value: Any, indent: int = 0) -> str:
     return "\n".join(lines)
 
 
+def _parse_block(lines: list[tuple[int, str]], i: int) -> tuple[Any, int]:
+    """The mapping or list starting at line `i`, and the line after it."""
+    indent, first = lines[i]
+    if first.startswith("- "):
+        items: list[Any] = []
+        while i < len(lines) and lines[i][0] == indent and lines[i][1].startswith("- "):
+            item = lines[i][1][2:]
+            if ":" in item and not item.startswith('"'):
+                lines[i] = (indent + 2, item)  # the item's first key, level with its others
+                value, i = _parse_block(lines, i)
+            else:
+                value, i = json.loads(item), i + 1
+            items.append(value)
+        return items, i
+    table: dict[str, Any] = {}
+    while i < len(lines) and lines[i][0] == indent and not lines[i][1].startswith("- "):
+        key, colon, rest = lines[i][1].partition(":")
+        if not colon:
+            raise ValueError(f"not `key: value`: {lines[i][1]!r}")
+        i += 1
+        if rest.strip():
+            table[key] = json.loads(rest)
+        elif i < len(lines) and lines[i][0] > indent:
+            table[key], i = _parse_block(lines, i)
+        else:
+            raise ValueError(f"{key!r} has no value")
+    return table, i
+
+
+def parse_yaml(text: str) -> Any:
+    """Read back what `to_yaml` writes (no YAML library offline). Raises ValueError."""
+    lines = [
+        (len(line) - len(line.lstrip()), line.strip())
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if not lines:
+        raise ValueError("empty config")
+    value, end = _parse_block(lines, 0)
+    if end != len(lines):
+        raise ValueError(f"unexpected indentation at {lines[end][1]!r}")
+    return value
+
+
 HEADER = "Generated from models.toml by scripts/clients.py: edit models.toml, then re-render."
 
 

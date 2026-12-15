@@ -80,7 +80,7 @@ fallback_order = ["main", "fallback"]
 [roles.main]
 host = "desktop-ml5f3pj"
 model = "qwen3-coder-30b-a3b"
-port = 8080
+port = 8082                    # not 8080: each PC's SeaweedFS volume server listens there
 ctx = 32768
 threads = 6
 # llama.cpp's --fit (on by default) places as many layers and MoE experts on the GPU as

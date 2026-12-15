@@ -22,6 +22,12 @@ def test_the_committed_models_toml_is_valid():
     assert m.hosts["desktop-b9fc8vp"].admin_hop == ""
 
 
+def test_no_server_takes_a_port_seaweedfs_holds():
+    """Every PC may be a storage node: volume server, its gRPC port, and the S3 gateway."""
+    taken = {8080, 18080, 8333}
+    assert not {r.name: r.port for r in manifest.load().roles.values() if r.port in taken}
+
+
 def test_every_committed_artifact_is_pinned_to_a_hash_and_a_revision():
     for art in manifest.load().artifacts:
         assert len(art.sha256) == 64, art.id

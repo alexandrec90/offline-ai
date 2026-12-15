@@ -24,7 +24,7 @@ def _decode(argv: list[str]) -> str:
 def test_main_binds_tailscale_and_lets_fit_place_layers(real):
     args = serve.server_args(real, real.roles["main"])
     joined = " ".join(args)
-    assert "--host 100.100.229.119 --port 8080" in joined
+    assert "--host 100.100.229.119 --port 8082" in joined
     assert "--fit-target 1536" in joined and "--n-gpu-layers" not in joined
     assert "--ctx-size 32768" in joined and "--threads 6" in joined
     assert args[args.index("--model") + 1] == (
@@ -114,7 +114,7 @@ def test_install_script_is_idempotent_and_names_the_zips(real):
         ("start", "Start-ScheduledTask"),
         ("stop", "Stop-Process"),
         ("remove", "Unregister-ScheduledTask"),
-        ("status", "Get-NetTCPConnection -LocalPort 8080"),
+        ("status", "Get-NetTCPConnection -LocalPort 8082"),
     ],
 )
 def test_control_script(real, action, needle):
