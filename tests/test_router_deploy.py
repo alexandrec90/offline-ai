@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import socket
+from pathlib import Path
+
 import pytest
 
 from offline_ai import manifest, remote, router, router_deploy
@@ -44,6 +47,42 @@ def test_register_script_uses_pythonw_at_logon_with_battery_flags(real):
     assert r"C:\offline-ai\run\router.py" in script and "offline-ai-router" in script
     rt = remote.route(real, "desktop-ml5f3pj", "desktop-ml5f3pj")
     assert len(rt.argv(remote.ps_command(script))[-1]) < 32_000
+
+
+def test_find_pythonw_prefers_uvs_junction_and_never_trims_a_null():
+    script = router_deploy.find_pythonw_script()
+    assert script in router_deploy.register_script(manifest.load())
+    assert script.index("'Junction'") < script.index("Get-Command python")
+    assert "@($_.Target)[0]" in script, "SSH cannot look through the junction, only at its target"
+    assert script.index("if (-not $base) {throw") < script.index(".Trim()")
+
+
+def test_register_script_fails_when_the_started_router_does_not_answer(real):
+    script = router_deploy.register_script(real)
+    wait = router_deploy.wait_script(real)
+    assert "http://127.0.0.1:8090/router/status" in wait and "does not answer" in wait
+    assert script.index("Start-ScheduledTask") < script.index(wait) < script.index("registered=")
+
+
+@pytest.mark.local
+def test_an_ssh_login_finds_a_pythonw_that_the_users_session_can_run(real):
+    """The install runs over SSH, where uv's junctions do not resolve; the task does not."""
+    here = manifest.this_host(real, socket.gethostname())
+    assert here, "this PC is not in models.toml"
+    script = (
+        "try {"
+        + router_deploy.find_pythonw_script()
+        + remote.emit("@{pythonw=$pyw}")
+        + "} catch {"
+        + remote.emit("@{error=$_.Exception.Message}")
+        + "}"
+    )
+    found = remote.run_ps(remote.route(real, here, here), script, 60)
+    assert isinstance(found, dict) and "pythonw" in found, found
+    code, out = remote.run_cmd(
+        [str(Path(found["pythonw"]).with_name("python.exe")), "-c", "print('runs')"], 30
+    )
+    assert (code, out.strip()) == (0, "runs")
 
 
 def test_status_and_mkdir_scripts(real):
