@@ -55,18 +55,53 @@ def mkdir_script(path: str) -> str:
     )
 
 
+def find_pythonw_script() -> str:
+    """PowerShell that sets `$pyw` to the pythonw.exe the logon task should run, or throws.
+
+    An SSH login cannot follow uv's `cpython-3.14-...` junctions (Windows refuses it
+    junctions a plain user made), so uv's `python.exe` on PATH fails there. The task runs
+    in the user's own session, which can, and the junction survives a patch upgrade that
+    deletes the versioned folder. So check the junction's target and register the junction.
+    Without uv, ask the Python on PATH.
+    """
+    return (
+        "$u=@(Get-ChildItem ($env:APPDATA+'\\uv\\python') -Directory -ErrorAction SilentlyContinue|"
+        "Where-Object {$_.LinkType -eq 'Junction' -and $_.Name -match '^cpython-(3\\.\\d+)-' -and "
+        "[version]$Matches[1] -ge [version]'3.12' -and "
+        "(Test-Path -LiteralPath (Join-Path @($_.Target)[0] 'pythonw.exe'))}|"
+        "Sort-Object {[version]($_.Name -split '-')[1]});"
+        "if ($u) {$pyw=Join-Path $u[-1].FullName 'pythonw.exe'} else {"
+        "$py=Get-Command python -ErrorAction SilentlyContinue;"
+        "$base=if ($py) {& $py.Source -c 'import sys; print(sys.base_prefix)'};"
+        "if (-not $base) {throw 'no uv Python 3.12+ and no working python on PATH'};"
+        "$pyw=Join-Path \"$base\".Trim() 'pythonw.exe';"
+        "if (-not (Test-Path -LiteralPath $pyw)) {throw ('no pythonw.exe at ' + $pyw)}};"
+    )
+
+
+def wait_script(manifest: Manifest) -> str:
+    """PowerShell that throws unless the started router answers within about 20 s.
+
+    With nobody logged on the task cannot start yet, which is not a failed install.
+    """
+    url = remote.ps_quote(router_url(manifest) + "/router/status")
+    return (
+        "$up=$false;$on=[bool](Get-Process explorer -ErrorAction SilentlyContinue);"
+        "for ($i=0;$on -and -not $up -and $i -lt 20;$i++) {Start-Sleep 1;"
+        f"try {{$null=Invoke-RestMethod -Uri {url} -TimeoutSec 5;$up=$true}} catch {{}}}};"
+        "if ($on -and -not $up) {throw ('registered, but the router does not answer; ran ' + $pyw)};"
+    )
+
+
 def register_script(manifest: Manifest) -> str:
-    """Find pythonw beside the user's Python, register the logon task, start it now."""
+    """Register the logon task, start it now and wait for the router to answer."""
     folder = run_dir(manifest)
     script = str(PureWindowsPath(folder) / "router.py")
     config = str(PureWindowsPath(folder) / "router.json")
     return (
         "$ErrorActionPreference='Stop';try {"
-        "$py=(Get-Command python).Source;"
-        "$base=(& $py -c 'import sys; print(sys.base_prefix)').Trim();"
-        "$pyw=Join-Path $base 'pythonw.exe';"
-        "if (-not (Test-Path -LiteralPath $pyw)) { throw ('no pythonw.exe at ' + $pyw) };"
-        f"$name={remote.ps_quote(TASK)};"
+        + find_pythonw_script()
+        + f"$name={remote.ps_quote(TASK)};"
         f"Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue;"
         f"$arg='\"' + {remote.ps_quote(script)} + '\" --config \"' + {remote.ps_quote(config)} + '\"';"
         f"$a=New-ScheduledTaskAction -Execute $pyw -Argument $arg -WorkingDirectory {remote.ps_quote(folder)};"
@@ -77,7 +112,8 @@ def register_script(manifest: Manifest) -> str:
         " -MultipleInstances IgnoreNew;"
         "Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Principal $pr -Settings $s -Force | Out-Null;"
         "Start-ScheduledTask -TaskName $name;"
-        + remote.emit("@{registered=$name;pythonw=$pyw}")
+        + wait_script(manifest)
+        + remote.emit("@{registered=$name;pythonw=$pyw;answering=$up}")
         + "} catch {"
         + remote.emit("@{error=$_.Exception.Message}")
         + "}"
