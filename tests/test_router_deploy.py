@@ -20,7 +20,7 @@ def test_router_config_lists_backends_in_fallback_order(real):
     cfg = router_deploy.router_config(real)
     assert cfg["listen"] == "127.0.0.1" and cfg["port"] == 8090
     assert cfg["backends"] == [
-        {"name": "main", "url": "http://100.100.229.119:8080"},
+        {"name": "main", "url": "http://100.100.229.119:8082"},
         {"name": "fallback", "url": "http://100.85.216.78:8081"},
     ]
 

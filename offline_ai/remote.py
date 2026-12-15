@@ -82,6 +82,16 @@ class Route:
         return ["scp", "-q", *SSH_OPTS, local, f"{self.target}:{remote}"]
 
 
+class Here(Route):
+    """This PC with no SSH, for a script that needs no admin token: the hop may be off."""
+
+    def __init__(self) -> None:
+        super().__init__("this PC")
+
+    def argv(self, command: str) -> list[str]:
+        return command.split()  # `ps_command`'s words hold no spaces: the script is base64
+
+
 def route(manifest: Manifest, host: str, here: str | None) -> Route:
     """The way to `host` from `here`, with an admin token either way."""
     h = manifest.hosts[host]

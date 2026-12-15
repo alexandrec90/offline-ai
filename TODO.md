@@ -20,7 +20,7 @@
 - [x] Offline supplies (design + dry run): pip/npm mirrors, git bare mirrors, Kiwix/DevDocs, installer cache
 - [ ] Fetch the offline supplies: `scripts/mirror_*.py --go` or `--schedule 01:00`, about 3.4 GB in all
 - [ ] Serve `mirror\npm` (version lists as well as tarballs), so `npm install` and OpenCode work offline
-- [ ] `scripts/healthcheck.py` with the network off
+- [x] `scripts/healthcheck.py` with the network off
 - [ ] `RUNBOOK.md`
 
 ## Archive

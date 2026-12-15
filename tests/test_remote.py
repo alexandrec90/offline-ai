@@ -30,6 +30,18 @@ def test_ps_command_silences_progress_and_refuses_oversized_scripts():
         remote.ps_command("x" * 20_000)
 
 
+def test_here_runs_powershell_with_no_ssh():
+    seen = []
+
+    def runner(argv, timeout):
+        seen.append(argv)
+        return 0, remote.MARKER + '{"ok":true}'
+
+    assert remote.run_ps(remote.Here(), "$x = 1", 5, runner) == {"ok": True}
+    assert seen[0][0] == "powershell" and "ssh" not in seen[0]
+    assert _decode(seen[0][-2] + " " + seen[0][-1]).endswith("$x = 1")
+
+
 def test_emit_and_parse_marker_among_ssh_noise():
     assert remote.MARKER in remote.emit("$out") and "ConvertTo-Json" in remote.emit("$out")
     out = "** WARNING: post-quantum\n#< CLIXML\n" + remote.MARKER + '{"a":{"size":1}}\n'

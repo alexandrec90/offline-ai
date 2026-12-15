@@ -101,6 +101,25 @@ def test_to_yaml_shapes():
     ]
 
 
+def test_parse_yaml_reads_back_what_to_yaml_writes(real):
+    shapes = {
+        "a": "x: y",
+        "b": True,
+        "d": [],
+        "e": {},
+        "f": ["p:1", 2],
+        "g": [{"k": 1, "l": ["z"]}],
+    }
+    for data in (shapes, clients.continue_config(real), clients.aider_conf(real)):
+        assert clients.parse_yaml("# a comment\n" + clients.to_yaml(data) + "\n") == data
+
+
+@pytest.mark.parametrize("text", ["", "# only\n", "a", "a:\n", "a: x", "a: 1\n    b: 2"])
+def test_parse_yaml_refuses_what_it_cannot_read(text):
+    with pytest.raises(ValueError):
+        clients.parse_yaml(text)
+
+
 def test_router_base_and_store_dir(real):
     assert clients.router_base(real) == "http://127.0.0.1:8090"
     assert clients.store_dir(real) == r"C:\offline-ai\clients"
