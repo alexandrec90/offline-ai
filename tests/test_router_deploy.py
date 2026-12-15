@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,14 @@ def test_copy_local_writes_a_config_the_router_loads(real, tmp_path):
     assert "Self-contained on purpose" in (tmp_path / "run" / "router.py").read_text(
         encoding="utf-8"
     )
+
+
+def test_the_task_it_registers_is_claimed_for_devkits_schedule_check():
+    """Unclaimed, the task ran a program under this checkout's name that devkit could not
+    tie to any project, and was filed as nobody's (3b99a12a)."""
+    root = Path(__file__).resolve().parent.parent
+    config = tomllib.loads((root / ".devkit.toml").read_text(encoding="utf-8"))
+    assert router_deploy.TASK in config["schedule"]["tasks"]
 
 
 def test_the_router_imports_nothing_from_this_repo():
