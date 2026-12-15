@@ -19,7 +19,16 @@ MANIFEST_PATH = REPO_ROOT / "models.toml"
 HOME_ENV = "OFFLINE_AI_HOME"
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-KINDS = {"model": "models", "llama-cpp": "cache", "installer": "cache"}
+# Each kind's folder under the store. The last four are the offline supplies
+# (`supplies.toml` and the planned mirrors, offline_ai/supplies.py).
+KINDS = {
+    "model": "models",
+    "llama-cpp": "cache",
+    "installer": "cache/installers",
+    "docs": "docs",
+    "pip": "mirror/pip",
+    "npm": "mirror/npm",
+}
 BUILDS = {"cuda", "cpu", "none"}
 
 
@@ -70,10 +79,12 @@ class Artifact:
     model: str = ""
     build: str = ""  # llama-cpp only: "cuda" or "cpu"
     version: str = ""  # llama-cpp only: the release tag, e.g. b13269
+    folder: str = ""  # mirrors only: a folder under the store, instead of the kind's own
+    integrity: str = ""  # npm only: the lockfile's `sha512-<base64>`, npm's own hash
 
     @property
     def subdir(self) -> str:
-        return KINDS[self.kind]
+        return self.folder or KINDS[self.kind]
 
 
 @dataclass(frozen=True)
@@ -134,7 +145,8 @@ def _parse_host(name: str, raw: dict) -> Host:
     )
 
 
-def _parse_artifact(raw: dict, index: int) -> Artifact:
+def parse_artifact(raw: dict, index: int) -> Artifact:
+    """One validated `[[artifact]]` (or `[[supply]]`, which has the same fields)."""
     where = f"artifact[{index}]"
     art_id = str(_require(raw, "id", where))
     where = f"artifact {art_id!r}"
@@ -268,7 +280,7 @@ def parse(data: dict) -> Manifest:
     store = data.get("store", {})
     hosts = {name: _parse_host(name, raw) for name, raw in data.get("hosts", {}).items()}
     roles, order = _parse_roles(data.get("roles", {}))
-    artifacts = tuple(_parse_artifact(raw, i) for i, raw in enumerate(data.get("artifact", [])))
+    artifacts = tuple(parse_artifact(raw, i) for i, raw in enumerate(data.get("artifact", [])))
     manifest = Manifest(
         store_root=str(_require(store, "root", "store")),
         pool=str(store.get("pool", "")),

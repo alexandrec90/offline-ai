@@ -113,9 +113,13 @@ def eta(need_bytes: int, mbps: float) -> str:
     return f"{hours}h{rem // 60:02d}m"
 
 
-def format_plan(items: Sequence[PlanItem], mbps: float) -> str:
+def format_plan(items: Sequence[PlanItem], mbps: float, limit: int = 0) -> str:
+    """The plan as a table. `limit` shows only the largest downloads; TOTAL covers all."""
     rows = [("artifact", "file", "size", "state", "to fetch", f"eta@{mbps:g}Mbps")]
-    for it in items:
+    shown = list(items)
+    if 0 < limit < len(shown):
+        shown = sorted(shown, key=lambda it: it.need_bytes, reverse=True)[:limit]
+    for it in shown:
         rows.append(
             (
                 it.artifact.id,
@@ -126,6 +130,9 @@ def format_plan(items: Sequence[PlanItem], mbps: float) -> str:
                 eta(it.need_bytes, mbps),
             )
         )
+    hidden = len(items) - len(shown)
+    if hidden:
+        rows.append((f"... and {hidden} smaller", "", "", "", "", ""))
     total = sum(it.need_bytes for it in items)
     rows.append(("TOTAL", "", "", "", human_bytes(total), eta(total, mbps)))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
