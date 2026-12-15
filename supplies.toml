@@ -1,0 +1,310 @@
+# What the offline mirrors hold besides the models (`models.toml`).
+#
+# `offline_ai/supplies.py` loads it and `scripts/mirror_*.py` plan from it: a dry run by
+# default, `--go` to fetch. Nothing here is downloaded by reading it.
+#
+# Sizes and sha256 values are the publishers' own, read on 2026-12-15 from python.org,
+# nodejs.org, the GitHub API, VS Code's update API, pkgs.tailscale.com and
+# download.kiwix.org (metadata, a few KB each). Each sha256 carries `# pragma: allowlist
+# secret`, as in models.toml. An empty one means the publisher offers none: that file is
+# checked by size alone.
+
+schema = 1
+hub = "desktop-ml5f3pj"        # the PC that downloads; the others are filled from it
+
+[projects]
+root = 'C:\Users\alexa\vs-code'
+
+# The wheels themselves come from the projects' uv.lock and requirements*.txt.
+[pip]
+pythons = ["3.12", "3.13", "3.14", "3.15"]
+platform = "win_amd64"
+extra = ["pip", "setuptools", "wheel"]   # what a venv or a source build asks for unpinned
+
+# The tarballs come from the projects' package-lock.json and pnpm-lock.yaml. `extra` is
+# @ai-sdk/openai-compatible, which OpenCode installs on first run, and everything it
+# needs: the result of `npm install --package-lock-only` on 2026-12-15.
+[npm]
+os = "win32"
+cpu = "x64"
+extra = [
+  "@ai-sdk/openai-compatible@3.0.105",
+  "@ai-sdk/provider@4.0.40",
+  "@ai-sdk/provider-utils@5.0.92",
+  "@standard-schema/spec@1.1.0",
+  "@workflow/serde@4.1.0",
+  "eventsource-parser@3.1.1",
+  "json-schema@0.4.0",
+  "zod@4.6.7",
+]
+
+# ---------------------------------------------------------------------------------------
+# Installers: what a bare Windows PC needs before anything in this repository runs.
+# 3.12 stays at 3.12.10 because later 3.12 releases are source only.
+# ---------------------------------------------------------------------------------------
+[[supply]]
+id = "python-3.12"
+kind = "installer"
+file = "python-3.12.10-amd64.exe"
+size = 26964224
+sha256 = ""                    # python.org lists none for this release
+url = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe"
+
+[[supply]]
+id = "python-3.13"
+kind = "installer"
+file = "python-3.13.17-amd64.exe"
+size = 29941280
+sha256 = "5da012101ba2e17113a9a1cd901e9ce1441086f2b7ecb5de06ec94163899a190"  # pragma: allowlist secret
+url = "https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe"
+
+[[supply]]
+id = "python-3.14"
+kind = "installer"
+file = "python-3.14.11-amd64.exe"
+size = 33396784
+sha256 = "6151191bc5710e215e92edd214056313415330105e563c8028b78054539dabae"  # pragma: allowlist secret
+url = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe"
+
+[[supply]]
+id = "python-3.15"
+kind = "installer"
+file = "python-3.15.3-amd64.exe"
+size = 35859152
+sha256 = "fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403"  # pragma: allowlist secret
+url = "https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe"
+
+[[supply]]
+id = "uv"
+kind = "installer"
+file = "uv-x86_64-pc-windows-msvc.zip"
+version = "0.13.15"
+size = 16060919
+sha256 = "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"  # pragma: allowlist secret
+url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip"
+
+[[supply]]
+id = "node-26"                 # the current LTS line
+kind = "installer"
+file = "node-v26.15.0-x64.msi"
+size = 36597760
+sha256 = "602cbdabc96eee5791ce5240c335d93932787ce746d35a48016ac16ddd734ca4"  # pragma: allowlist secret
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-x64.msi"
+
+[[supply]]
+id = "git"
+kind = "installer"
+file = "Git-2.56.1.2-64-bit.exe"
+size = 75244576
+sha256 = "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f"  # pragma: allowlist secret
+url = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe"
+
+[[supply]]
+id = "vscode"
+kind = "installer"
+file = "VSCodeSetup-x64-1.151.0.exe"
+size = 261863536
+sha256 = "e679f09593b6cb65f278ba9d71a82731e650545e487bd554365961d3b907a044"  # pragma: allowlist secret
+url = "https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCodeSetup-x64-1.151.0.exe"
+
+[[supply]]
+id = "tailscale"
+kind = "installer"
+file = "tailscale-setup-1.106.6-amd64.msi"
+size = 171610112
+sha256 = "9b7bef47bc3b6eb717118fc591413321eb0737c59b801c5347ec71dd25cab38b"  # pragma: allowlist secret
+url = "https://pkgs.tailscale.com/stable/tailscale-setup-1.106.6-amd64.msi"
+
+[[supply]]
+id = "openssh"
+kind = "installer"
+file = "OpenSSH-Win64-v10.4.0.0.msi"
+size = 6889472
+sha256 = "788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9"  # pragma: allowlist secret
+url = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64-v10.4.0.0.msi"
+
+[[supply]]
+id = "kiwix-tools"             # kiwix-serve.exe: the docs below in any browser on the LAN
+kind = "installer"
+file = "kiwix-tools_win-x86_64-3.8.1.zip"
+size = 18301924
+sha256 = ""                    # kiwix.org publishes only an md5
+url = "https://download.kiwix.org/release/kiwix-tools/kiwix-tools_win-x86_64-3.8.1.zip"
+
+# ---------------------------------------------------------------------------------------
+# Docs: Kiwix ZIM files. Kiwix packages DevDocs one subject a file, which is also where
+# MDN is: there is no MDN ZIM, and javascript, css, html, http and dom are MDN's text.
+# ---------------------------------------------------------------------------------------
+[[supply]]
+id = "devdocs-python"
+kind = "docs"
+file = "devdocs_en_python_2026-10.zim"
+size = 4775641
+sha256 = "f9ac72bb99c0b29f57ddff1c686e83b63b35568d35dc58b63bdd7ef554a83009"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_python_2026-10.zim"
+
+[[supply]]
+id = "devdocs-javascript"
+kind = "docs"
+file = "devdocs_en_javascript_2026-10.zim"
+size = 2641021
+sha256 = "a4a70cffdc68d2c70d40ff6bd55bf42c70d2e18c2445e5b481b22d6b9495f344"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_javascript_2026-10.zim"
+
+[[supply]]
+id = "devdocs-typescript"
+kind = "docs"
+file = "devdocs_en_typescript_2026-10.zim"
+size = 994227
+sha256 = "127b42420f86d71c76444a2f0c7726265cfa376dfded159a455a5729779ec402"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_typescript_2026-10.zim"
+
+[[supply]]
+id = "devdocs-css"
+kind = "docs"
+file = "devdocs_en_css_2026-10.zim"
+size = 2732639
+sha256 = "3f286000670d80d013d0385c580ef13b9307a2065bd3be0cf7d6cf792c00bab2"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_css_2026-10.zim"
+
+[[supply]]
+id = "devdocs-html"
+kind = "docs"
+file = "devdocs_en_html_2026-10.zim"
+size = 1721660
+sha256 = "c0e1f40b73fd9831b48cda124e167c0847a779972afc406a27cd842edc909516"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_html_2026-10.zim"
+
+[[supply]]
+id = "devdocs-http"
+kind = "docs"
+file = "devdocs_en_http_2026-10.zim"
+size = 1949240
+sha256 = "738f2c9992d20b90757320a81d3cb9df67cc716f13f99074d3d181b1977d6551"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_http_2026-10.zim"
+
+[[supply]]
+id = "devdocs-dom"
+kind = "docs"
+file = "devdocs_en_dom_2026-11.zim"
+size = 11449053
+sha256 = "fa62abc50da6f33808a8211f865a1fd4bf4add4830f808f3e768ae7663800c7d"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_dom_2026-11.zim"
+
+[[supply]]
+id = "devdocs-node"
+kind = "docs"
+file = "devdocs_en_node_2026-08.zim"
+size = 1416442
+sha256 = "3060bd03ee436920b03b54de908de368a58e34d9e96534ebd85bda7120686921"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_node_2026-08.zim"
+
+[[supply]]
+id = "devdocs-react"
+kind = "docs"
+file = "devdocs_en_react_2026-11.zim"
+size = 2700271
+sha256 = "955ca0b52b2fda01af8807971313836bb4d45e85d0165206b3f06e14465b5be1"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_react_2026-11.zim"
+
+[[supply]]
+id = "devdocs-vite"
+kind = "docs"
+file = "devdocs_en_vite_2026-10.zim"
+size = 524368
+sha256 = "82027a7aa6a2e7a0e428295090fbeb9a088c07c386cb2d39009711872f86f242"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_vite_2026-10.zim"
+
+[[supply]]
+id = "devdocs-git"
+kind = "docs"
+file = "devdocs_en_git_2026-10.zim"
+size = 1588644
+sha256 = "9f458df135af723d54279b0a55cffe8428b4f6453adeeef830635a01f63f5a6a"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_git_2026-10.zim"
+
+[[supply]]
+id = "devdocs-bash"
+kind = "docs"
+file = "devdocs_en_bash_2026-10.zim"
+size = 572117
+sha256 = "ea4afb04ddf90f31363829ef9fa2485405dc05bd1fc62b4626245fe70c24735d"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_bash_2026-10.zim"
+
+[[supply]]
+id = "devdocs-docker"
+kind = "docs"
+file = "devdocs_en_docker_2026-10.zim"
+size = 1782594
+sha256 = "3deccfa4bdac936c1377aef585414636695f8d67bf75302c6d7af130a29ee76c"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_docker_2026-10.zim"
+
+[[supply]]
+id = "devdocs-postgresql"
+kind = "docs"
+file = "devdocs_en_postgresql_2026-10.zim"
+size = 2629644
+sha256 = "f1f76e413eba0572caf65b7642e1827e0e3592bd3f0b6d9b8fb44cae4350753e"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_postgresql_2026-10.zim"
+
+[[supply]]
+id = "devdocs-sqlite"
+kind = "docs"
+file = "devdocs_en_sqlite_2026-10.zim"
+size = 3487091
+sha256 = "d83fda4ba97a83a68d8c369cf1b2f3185a1d2683e5acdeca79be365df690f538"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_sqlite_2026-10.zim"
+
+[[supply]]
+id = "devdocs-fastapi"
+kind = "docs"
+file = "devdocs_en_fastapi_2026-10.zim"
+size = 2548714
+sha256 = "e01d42a555a67479d31fc402d277c755106a34f9935108b4af7e038e47197a4e"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_fastapi_2026-10.zim"
+
+[[supply]]
+id = "devdocs-pytest"
+kind = "docs"
+file = "devdocs_en_pytest_2026-10.zim"
+size = 711957
+sha256 = "7e63f3fe5cf5329dcb03960208834489173a840d06d2ab9e5865f95a2070e6d2"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_pytest_2026-10.zim"
+
+# Stack Exchange. Kiwix publishes no per-tag subset of Stack Overflow: it is all 115 GB or
+# the smaller sister sites. All optional, since each is hours of the link.
+[[supply]]
+id = "stackexchange-unix"
+kind = "docs"
+file = "unix.stackexchange.com_en_all_2026-10.zim"
+size = 1316253305
+sha256 = "793f0fbaf64e9eb8d2fd59fec80f62cf94acb22ca94c87eb25ae145dd589e551"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/stack_exchange/unix.stackexchange.com_en_all_2026-10.zim"
+optional = true
+
+[[supply]]
+id = "stackexchange-serverfault"
+kind = "docs"
+file = "serverfault.com_en_all_2026-10.zim"
+size = 1636338002
+sha256 = "b734f98236e2190d508f60e73cd24ac1f2708b16c2b1d9f7ba5851228a781692"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/stack_exchange/serverfault.com_en_all_2026-10.zim"
+optional = true
+
+[[supply]]
+id = "stackexchange-superuser"
+kind = "docs"
+file = "superuser.com_en_all_2026-10.zim"
+size = 4014454341
+sha256 = "e2392c0ccb7627740c4bd8e922d41b5d592da35ab4985f89d833298dc7e92f76"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/stack_exchange/superuser.com_en_all_2026-10.zim"
+optional = true
+
+[[supply]]
+id = "stackoverflow"
+kind = "docs"
+file = "stackoverflow.com_en_all_2026-07.zim"
+size = 114855633696
+sha256 = "2878fd0bbc4d0d7a05249bc04f45b71f183c09929a843308b923190f1d15436f"  # pragma: allowlist secret
+url = "https://download.kiwix.org/zim/stack_exchange/stackoverflow.com_en_all_2026-07.zim"
+optional = true

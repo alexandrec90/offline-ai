@@ -27,6 +27,7 @@ plus its engram table is about 23 GB, beyond 16 GB RAM + 8 GB VRAM.
 
 ```text
 models.toml              THE manifest: hosts, roles, every artifact (size, sha256, pinned URL)
+supplies.toml            what the mirrors hold besides models: docs, installers, pip/npm settings
 offline_ai/              stdlib-only runtime (runs on a PC with Python and nothing else)
   manifest.py            load + validate models.toml
   integrity.py           presence / size / sha256 with a per-store hash cache
@@ -37,12 +38,19 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   serve.py               llama-server flags per role; install / launcher / task / firewall PowerShell
   router.py              one-file stdlib failover proxy, copied to each client PC
   router_deploy.py       router.json from models.toml; the logon-task PowerShell
+  supplies.py            load + validate supplies.toml; find the projects' lockfiles
+  mirror.py              what every mirror_*.py shares: flags, dry run, --go, --schedule
+  pip_mirror.py          the wheels the projects pin, and the index over them
+  npm_mirror.py          the tarballs the projects lock
+  git_mirror.py          bare mirrors: from local clones or GitHub, then bundles over the LAN
+  lookup.py              cached registry metadata (release files, tarball sizes)
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
   distribute.py          dry run by default; --go copies what each PC lacks
   serve.py               plan | install | register | start | stop | status | remove
   router.py              plan | install | status (the router on each client PC)
+  mirror_*.py            pip, npm, git, docs, installers: dry run by default; --go fetches
 tests/                   pytest, one file per module
 ```
 
@@ -50,7 +58,6 @@ Planned, one PR each:
 
 ```text
 pool mirror              copy the hub store to the SeaweedFS pool as a second source
-scripts/mirror_*.py      pip / npm / git / docs / installer mirrors (design + dry run)
 scripts/healthcheck.py   with the network off: the model answers, a client connects, a mirror installs
 RUNBOOK.md               bringing it all up with no internet and no Claude
 ```
@@ -75,6 +82,52 @@ python scripts/serve.py install             # unzip llama.cpp b13269 on each ser
 python scripts/serve.py register            # SYSTEM task per role, firewall to Tailscale only
 python scripts/serve.py status
 ```
+
+## Offline supplies
+
+Everything else coding needs once the internet is gone. Each script prints a dry run with
+its total and fetches nothing until `--go`, which resumes, and takes the same `--max-mbps`,
+`--window` and `--schedule HH:MM` as `fetch.py` and pauses while D2R runs. None of it has
+been fetched yet. Sizes as planned on 2026-12-15:
+
+| Script | What | Where in the hub's store | Size |
+| --- | --- | --- | --- |
+| `mirror_pip.py` | the wheels every project pins, for CPython 3.12 to 3.15 on 64-bit Windows, and the build backends | `mirror\pip\simple` | 2.5 GB |
+| `mirror_npm.py` | the tarballs every project locks, and `@ai-sdk/openai-compatible` for OpenCode | `mirror\npm` | 125 MB |
+| `mirror_git.py` | a bare mirror of each of the owner's GitHub repositories, **on every PC** | `git` | 156 MB, 41 MB of it from the internet |
+| `mirror_docs.py` | Kiwix ZIM files of DevDocs: Python, MDN's JavaScript/CSS/HTML/HTTP/DOM, Node, React and others | `docs` | 44 MB |
+| `mirror_installers.py` | Python, uv, Node, Git, VS Code, Tailscale, OpenSSH, kiwix-tools | `cache\installers` | 713 MB |
+
+- **What to fetch** is in `supplies.toml` for docs and installers, pinned like
+  `models.toml`. The pip and npm sets are read from the lockfiles under
+  `C:\Users\alexa\vs-code` at each run. A dry run asks the registries for metadata only
+  (a few MB the first time, then cached in `logs/mirror-lookup.json`); `--offline`, or a
+  running game, plans from the cache.
+- **The plan names its gaps**: a package with no wheel for one of the Pythons, one that
+  exists only as source, one whose size no registry gave (`UNRESOLVED`, which makes a
+  `--go` run fail rather than pass short).
+- **Stack Overflow**: Kiwix publishes no per-tag subset, only all of it (115 GB). It and
+  Super User, Server Fault and Unix & Linux (7 GB together) are listed only with
+  `--include-optional`. There is no separate MDN file; DevDocs carries MDN's text.
+
+Using them:
+
+```bash
+pip install --index-url file:///C:/offline-ai/mirror/pip/simple <package>   # no server needed
+git -C <checkout> remote add offline C:/offline-ai/git/<name>.git            # then: git fetch offline
+kiwix-serve --port 8095 C:\offline-ai\docs\*.zim                            # from kiwix-tools
+```
+
+`mirror_git.py` writes the exact `git remote` command for each checkout to
+`logs/mirror-git.json` and adds none itself. A repository already cloned here is read from
+that clone's `refs/remotes/origin/*`, so its mirror is as fresh as the last `git fetch`
+there. `--max-mbps` does not cap git, and a game pauses it between repositories, not
+during one.
+
+Still to build: something to serve `mirror\npm`. The tarballs keep the registry's paths,
+which is enough for `npm ci` with `--registry` pointing at a static server, but `npm
+install <name>` also asks for a package's version list, which no file holds yet. The pip
+mirror, docs and installers live on the hub only.
 
 ## Servers
 
@@ -129,7 +182,7 @@ that exists is reported as kept, never overwritten. Results: `logs/clients.json`
 - Plain `claude` is untouched and still talks to Anthropic when the internet is up.
 
 OpenCode needs the npm package `@ai-sdk/openai-compatible` on first run: it comes
-from the offline npm mirror (planned).
+from the offline npm mirror ("Offline supplies"), once that is fetched and served.
 
 The default set is about 21 GB (6 h at 8 Mbps). `--include-optional` adds 31 GB.
 A run interrupted for any reason resumes its `.part` file. Results go to
