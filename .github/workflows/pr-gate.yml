@@ -87,9 +87,15 @@ jobs:
         # one. The workflow files are actionlint's, which runs from
         # `.pre-commit-config.yaml` in the pre-commit job above.
         run: |
-          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/dotenv-linter.tgz" \
+          if curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/dotenv-linter.tgz" \
             https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz
-          sudo tar -xzf "$RUNNER_TEMP/dotenv-linter.tgz" -C /usr/local/bin dotenv-linter
+          then
+            sudo tar -xzf "$RUNNER_TEMP/dotenv-linter.tgz" -C /usr/local/bin dotenv-linter
+          else
+            echo "::warning::no dotenv-linter release download; building it from crates.io"
+            cargo install dotenv-linter --version 4.0.0 --locked --root "$RUNNER_TEMP/dotenv-linter"
+            sudo install "$RUNNER_TEMP/dotenv-linter/bin/dotenv-linter" /usr/local/bin/dotenv-linter
+          fi
       - name: Lint
         run: uv run python scripts/lint-all.py
       - name: Upload lint artifact
@@ -147,7 +153,7 @@ jobs:
           repository: alexandrec90/devkit
           # Pin a tag, never @main — one bad devkit commit must not redden every
           # consuming repo at once.
-          ref: v0.11.134
+          ref: v0.11.136
           path: .devkit-src
       # Deliberately NOT `./.github/actions/setup-python-env`: that action syncs the
       # project, and this job has nothing to sync for. `sync-devkit.py` is stdlib-only
