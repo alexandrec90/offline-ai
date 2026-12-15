@@ -123,6 +123,12 @@ enabled = false
 [desktop]
 enabled = false
 
+# The Windows scheduled tasks this project registers on its PCs, so devkit's schedule
+# check watches them and does not file them as nobody's. `offline_ai/router_deploy.py`
+# registers the router; `tests/test_router_deploy.py` holds the two names together.
+[schedule]
+tasks = ["offline-ai-router"]
+
 # A dashboard, once this project serves one (devkit's `projects.toml` declares it under
 # `devkit.dashboards`). On, the vendored `test_dashboard_tests.py` holds the suite to at
 # least one `dashboard_e2e` and one `dashboard_perf` test, and `budget_ms` is the most one
