@@ -1,6 +1,0 @@
-# Put the failover router and the client configs on both client PCs (ML5F3PJ, alex-pc).
-# Safe before any weights exist: the router just answers 502 until a server is up, and
-# clients.py never overwrites a config a tool already has. No download is involved.
-when = "merged"
-on = "desktop-ml5f3pj"
-run = "python scripts/router.py install && python scripts/clients.py install"

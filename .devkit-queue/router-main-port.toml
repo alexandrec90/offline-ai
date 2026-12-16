@@ -1,6 +1,0 @@
-# `main` moved from port 8080, which SeaweedFS's volume server holds, to 8082. The router
-# on each client PC reads its backends from its own copy of router.json, so it goes on
-# sending prompts to SeaweedFS until it is installed again. No download is involved.
-when = "merged"
-on = "desktop-ml5f3pj"
-run = "python scripts/router.py install"
