@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -59,8 +60,19 @@ MYPY_SCOPE = ["offline_ai/", "tests/"]
 # The platform mypy checks for: the PR gate's, which runs on Linux. mypy narrows on
 # `sys.platform`, so a Windows run type-checked the Windows branch and passed code the
 # gate's Linux runner then failed (`Name "winreg" is not defined`, tvshell, 2026-12-08).
-# Checking the gate's platform everywhere makes a local "mypy: ok" mean the gate's ok.
-MYPY_PLATFORM = "linux"
+# Checking one platform everywhere makes a local "mypy: ok" mean the gate's ok. A project
+# that runs on another says so in `[tool.mypy] platform`: the flag beats that setting, and
+# a literal "linux" here failed the gate on `ctypes.windll` in code only Windows runs.
+MYPY_DEFAULT_PLATFORM = "linux"
+
+
+def mypy_platform(pyproject: Path) -> str:
+    """The platform `[tool.mypy]` in `pyproject` declares, else the gate's own."""
+    config = tomllib.loads(pyproject.read_text(encoding="utf-8")) if pyproject.is_file() else {}
+    return config.get("tool", {}).get("mypy", {}).get("platform", MYPY_DEFAULT_PLATFORM)
+
+
+MYPY_PLATFORM = mypy_platform(Path(__file__).resolve().parent.parent / "pyproject.toml")
 
 # Every Python path in `sync-devkit.py`'s MANIFEST, kept out of the passes that
 # *rewrite* files. Reporting on upstream code is merely unhelpful; reformatting it is

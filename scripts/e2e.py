@@ -156,6 +156,9 @@ def pytest_argv(report: Path, named: Sequence[str] = (), marker: str = MARKER) -
         "--tb=short",
         "-q",
         "-rfE",
+        # Not pytest's default: capturing file descriptors made a process's second `Tk()`
+        # fail half the runs, unable to read a Tcl library file that was there.
+        "--capture=sys",
         # This tier must not rewrite the last-failed set `run-tests.py` reads.
         "-p",
         "no:cacheprovider",
