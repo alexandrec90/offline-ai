@@ -46,6 +46,7 @@ scripts/lint-all.py::frontend_tier
 scripts/lint-all.py::harness_tier
 scripts/lint-all.py::manifest_paths
 scripts/lint-all.py::mypy_batches
+scripts/lint-all.py::mypy_platform
 scripts/lint-all.py::mypy_scope
 scripts/lint-all.py::not_clean_reason
 scripts/lint-all.py::nothing_to_do
