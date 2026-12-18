@@ -216,6 +216,7 @@ def test_prepare_and_rewrite_body():
     path, headers, body = router.prepare(
         openai, "/v1/chat/completions", [], b'{"model":"chat"}', {"K": "k"}
     )
+    assert path == "/v1/chat/completions"
     assert headers == [("Authorization", "Bearer k")] and json.loads(body)["model"] == "gpt"
     with pytest.raises(router.NoKey):
         router.prepare(openai, "/v1/x", [], b"", {})
