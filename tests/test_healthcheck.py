@@ -239,6 +239,17 @@ def test_check_routing_fails_on_502_only_when_a_server_is_installed(real):
     assert asked[0][1]["model"] == "chat", "clients name the endpoint, never a model"
 
 
+def test_a_placeholder_answer_is_never_an_ok(real):
+    def stand_in(url, payload, timeout):
+        return Reply(200, OPENAI, "placeholder")
+
+    none, one = {"main": NOT_YET, "fallback": NOT_YET}, {"main": NOT_YET, "fallback": FAIL}
+    waiting = healthcheck.check_routing(real, none, stand_in)
+    assert waiting.state == NOT_YET and "no chat model is installed" in waiting.detail
+    broken = healthcheck.check_routing(real, one, stand_in)
+    assert broken.state == FAIL and "every chat server is down" in broken.detail
+
+
 def test_urls_in_finds_servers_not_schemas():
     data = {"$schema": "https://x/y", "a": [{"b": "http://h:1/v1"}], "c": 3}
     assert healthcheck.urls_in(data) == ["http://h:1/v1"]

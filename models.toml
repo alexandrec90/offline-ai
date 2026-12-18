@@ -66,16 +66,23 @@ build = "none"                 # client only: serves nothing
 # endpoint changes nothing in any client.
 # ---------------------------------------------------------------------------------------
 [endpoints]
-chat = ["main", "fallback"]          # add a provider at the end, e.g. "claude", to fall to the cloud
-autocomplete = ["autocomplete"]
-embed = ["embed"]
+# `placeholder` is answered by the router itself, so every client works end to end before
+# any model is downloaded: chat replies that no model answered, autocomplete suggests
+# nothing, embed returns stand-in vectors. Keep it last; a cloud provider goes before it,
+# e.g. ["main", "fallback", "claude", "placeholder"]. Drop it to get a 502 instead.
+chat = ["main", "fallback", "placeholder"]
+autocomplete = ["autocomplete", "placeholder"]
+embed = ["embed", "placeholder"]
 
 # ---------------------------------------------------------------------------------------
 # Providers: cloud APIs an endpoint may fall to when online and wanted. Local stays the
 # default: a provider is used only when an endpoint lists it AND its key is set in the
 # router's environment (the key itself is never written to any file). Kinds: anthropic,
-# openai, openrouter, openai-compatible (with `url` and `key_env`).
+# openai, openrouter, openai-compatible (with `url` and `key_env`), and placeholder.
 # ---------------------------------------------------------------------------------------
+[providers.placeholder]
+kind = "placeholder"
+
 [providers.claude]
 kind = "anthropic"
 model = "claude-sonnet-5-5"

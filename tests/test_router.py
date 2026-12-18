@@ -230,6 +230,91 @@ def test_prepare_and_rewrite_body():
     assert json.loads(router.rewrite_body(b'{"a": 1}', "m", ("a",))) == {}
 
 
+PLACEHOLDER = router.Backend("placeholder", "", router.PLACEHOLDER)
+
+
+def test_the_placeholder_answers_when_no_server_does_and_never_before_one(serve):
+    port, routes = start_router(serve, [router.Backend("main", dead_url()), PLACEHOLDER])
+    resp, data = call(port, body=b'{"model": "chat", "messages": []}')
+    assert resp.status == 200 and resp.getheader("X-Offline-AI-Backend") == "placeholder"
+    assert json.loads(data)["content"][0]["text"] == router.PLACEHOLDER_TEXT
+    assert routes.pools["chat"].status()[1]["up"] is True
+    real = fake_backend("main")
+    port, _ = start_router(serve, [router.Backend("main", backend_url(serve, real)), PLACEHOLDER])
+    resp, data = call(port)
+    assert json.loads(data) == {"from": "main"}
+
+
+def _sse_events(body: bytes) -> list[str]:
+    return [ln[len("event: ") :] for ln in body.decode().splitlines() if ln.startswith("event: ")]
+
+
+def test_placeholder_speaks_the_anthropic_messages_api():
+    status, kind, body = router.placeholder_reply("/v1/messages", b'{"model": "chat"}')
+    msg = json.loads(body)
+    assert (status, kind, msg["type"], msg["model"]) == (200, "application/json", "message", "chat")
+    assert msg["content"] == [{"type": "text", "text": router.PLACEHOLDER_TEXT}]
+    assert msg["stop_reason"] == "end_turn"
+    _, kind, body = router.placeholder_reply("/v1/messages?beta=true", b'{"stream": true}')
+    assert kind == "text/event-stream"
+    assert _sse_events(body) == [
+        "message_start",
+        "content_block_start",
+        "content_block_delta",
+        "content_block_stop",
+        "message_delta",
+        "message_stop",
+    ]
+    assert router.PLACEHOLDER_TEXT in body.decode()
+    _, _, body = router.placeholder_reply("/v1/messages/count_tokens", b'{"messages": "abcdefgh"}')
+    assert json.loads(body)["input_tokens"] > 0
+
+
+def test_placeholder_speaks_the_openai_chat_api():
+    _, _, body = router.placeholder_reply("/v1/chat/completions", b'{"model": "chat"}')
+    reply = json.loads(body)
+    assert reply["object"] == "chat.completion"
+    assert reply["choices"][0]["message"] == {"role": "assistant", "content": router.PLACEHOLDER_TEXT}
+    _, kind, body = router.placeholder_reply("/v1/chat/completions", b'{"stream": true}')
+    lines = [ln for ln in body.decode().splitlines() if ln.startswith("data: ")]
+    assert kind == "text/event-stream" and lines[-1] == "data: [DONE]"
+    chunks = [json.loads(ln[len("data: ") :]) for ln in lines[:-1]]
+    assert chunks[0]["choices"][0]["delta"]["content"] == router.PLACEHOLDER_TEXT
+    assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+
+
+@pytest.mark.parametrize("path", ["/infill", "/completion", "/v1/completions"])
+def test_placeholder_autocomplete_suggests_nothing(path):
+    status, _, body = router.placeholder_reply(path, b'{"input_prefix": "def f("}')
+    reply = json.loads(body)
+    assert status == 200
+    assert reply.get("content", "") == "" and all(c["text"] == "" for c in reply.get("choices", []))
+
+
+def test_placeholder_embeddings_are_stable_unit_vectors():
+    _, _, body = router.placeholder_reply("/v1/embeddings", b'{"input": ["a", "b"], "model": "embed"}')
+    data = json.loads(body)["data"]
+    assert [d["index"] for d in data] == [0, 1]
+    a, b = (d["embedding"] for d in data)
+    assert len(a) == router.EMBED_DIM and a != b
+    assert abs(sum(x * x for x in a) - 1.0) < 1e-9
+    assert router.embedding("a", router.EMBED_DIM) == a
+    _, _, body = router.placeholder_reply("/v1/embeddings", b'{"input": "one", "dimensions": 8}')
+    assert len(json.loads(body)["data"][0]["embedding"]) == 8
+
+
+def test_placeholder_lists_a_model_reports_health_and_refuses_the_unknown():
+    _, _, body = router.placeholder_reply("/v1/models", b"")
+    assert json.loads(body)["data"][0]["id"] == router.PLACEHOLDER
+    assert json.loads(router.placeholder_reply("/health", b"")[2]) == {"status": "ok"}
+    status, _, body = router.placeholder_reply("/v1/files", b"not json")
+    assert status == 404 and "/v1/files" in json.loads(body)["error"]
+    assert router.placeholder_reply("/v1/chat/completions", b"[1]")[0] == 200
+    suffixes = [s for s, _ in router.PLACEHOLDER_ROUTES]
+    assert suffixes.index("/messages/count_tokens") < suffixes.index("/messages")
+    assert suffixes.index("/chat/completions") < suffixes.index("/completions")
+
+
 def test_server_sent_events_stream_through_chunked(serve):
     events = [b"data: one\n\n", b"data: two\n\n"]
     port, _ = start_router(
@@ -340,6 +425,7 @@ def test_plan_lines_name_each_endpoint_and_where_a_cloud_key_lives(cli, real):
     assert "  http://127.0.0.1:8090/chat  (also the default)" in lines
     assert any("-> claude" in ln and "key $ANTHROPIC_API_KEY" in ln for ln in lines)
     assert "  http://127.0.0.1:8090/embed" in lines
+    assert any("-> placeholder" in ln and "answered by the router" in ln for ln in lines)
 
 
 class FakeClient:

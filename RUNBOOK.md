@@ -196,7 +196,8 @@ python scripts/serve.py stop --role main
 python scripts/serve.py start --role main
 ```
 
-**Both are down.** Tools get the error `no backend answered`. Check that the laptop is on
+**Both are down.** Chat answers with a line starting `[offline-ai placeholder]` instead of
+a real answer, and autocomplete suggests nothing. Check that the laptop is on
 and awake, then go back to step 1.
 
 ## Tailscale does not come up

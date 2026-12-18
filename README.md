@@ -182,6 +182,17 @@ out, is still loading (503) or is busy (429/529) is held off for 15 s. A path na
 endpoint goes to `chat`. Responses stream through, and `/router/status` shows every
 backend. It runs from a logon task with `pythonw`: `python scripts/router.py install`.
 
+**Before any model is downloaded, everything still works end to end.** Each chain ends
+in `placeholder`, a backend the router answers itself, with no model and no network:
+
+- chat, on both APIs and streaming too, replies with a line saying that no model answered;
+- autocomplete suggests nothing;
+- embeddings get stand-in vectors that are stable per text.
+
+So clients, the router and Claude Code's profile can be set up and tried now. Once a
+real server is up it answers first, and the placeholder speaks only when every server in
+the chain is down. `healthcheck.py` never counts a placeholder reply as `ok`.
+
 **Switching a model or a server is a `models.toml` edit and a reinstall of the router,
 never a client change:** clients send the endpoint's name (`chat`) as their model.
 

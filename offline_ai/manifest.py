@@ -111,6 +111,9 @@ PROVIDER_PRESETS = {
     "openrouter": ("https://openrouter.ai/api", "OPENROUTER_API_KEY"),
     "openai-compatible": ("", ""),  # any other: `url` and `key_env` are required
 }
+# Answered by the router itself: no URL, no key, no model. The last link of a chain until
+# a real model is installed (offline_ai/router.py).
+PLACEHOLDER = "placeholder"
 ENDPOINT_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 RESERVED_ENDPOINTS = {"router", "v1", "health"}  # first path segments the router keeps
 CHAT = "chat"
@@ -329,8 +332,11 @@ def _parse_roles(raw: dict) -> dict[str, Role]:
 def _parse_provider(name: str, raw: dict) -> Provider:
     where = f"providers.{name}"
     kind = str(_require(raw, "kind", where))
+    if kind == PLACEHOLDER:
+        return Provider(name=name, kind=kind, url="", model="", key_env="")
     if kind not in PROVIDER_PRESETS:
-        raise ManifestError(f"{where}: kind {kind!r} is not one of {sorted(PROVIDER_PRESETS)}")
+        kinds = sorted([*PROVIDER_PRESETS, PLACEHOLDER])
+        raise ManifestError(f"{where}: kind {kind!r} is not one of {kinds}")
     url, key_env = PROVIDER_PRESETS[kind]
     url = str(raw.get("url", url)).rstrip("/")
     key_env = str(raw.get("key_env", key_env))

@@ -22,9 +22,10 @@ def test_router_config_has_each_endpoints_chain_in_order(real):
     assert cfg["endpoints"]["chat"] == [
         {"name": "main", "url": "http://100.64.0.1:8082", "provider": "local"},
         {"name": "fallback", "url": "http://100.64.0.3:8081", "provider": "local"},
+        {"name": "placeholder", "url": "", "provider": "placeholder"},
     ]
-    assert [b["name"] for b in cfg["endpoints"]["autocomplete"]] == ["autocomplete"]
-    assert [b["name"] for b in cfg["endpoints"]["embed"]] == ["embed"]
+    assert [b["name"] for b in cfg["endpoints"]["autocomplete"]] == ["autocomplete", "placeholder"]
+    assert [b["name"] for b in cfg["endpoints"]["embed"]] == ["embed", "placeholder"]
 
 
 def test_a_cloud_backend_carries_the_name_of_its_key_never_a_key(real, monkeypatch):
@@ -67,7 +68,12 @@ def test_copy_local_writes_a_config_the_router_loads(real, tmp_path):
     assert [p.name for p in written] == ["router.py", "router.json"]
     listen, port, routes = router.load_config(tmp_path / "run" / "router.json")
     chat = [b.name for b in routes.pools["chat"].backends]
-    assert (listen, port, chat, routes.default) == ("127.0.0.1", 8090, ["main", "fallback"], "chat")
+    assert (listen, port, chat, routes.default) == (
+        "127.0.0.1",
+        8090,
+        ["main", "fallback", "placeholder"],
+        "chat",
+    )
     assert "Self-contained on purpose" in (tmp_path / "run" / "router.py").read_text(
         encoding="utf-8"
     )
