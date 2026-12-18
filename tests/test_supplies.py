@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import pytest
@@ -41,6 +41,7 @@ def changed(**overrides: object) -> dict:
 def test_the_committed_supplies_toml_is_valid_and_its_hub_is_a_known_pc():
     s = supplies.load()
     assert s.hub in manifest.load().hosts
+    assert s.projects == Path.home() / "vs-code", "`~` keeps the account name out of git"
     assert s.python_minors == (12, 13, 14, 15)
     assert any(x.startswith("@ai-sdk/openai-compatible@") for x in s.npm_extra)
     unpinned = {a.id for a in s.artifacts if not a.sha256}

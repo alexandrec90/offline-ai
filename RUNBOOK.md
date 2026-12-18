@@ -1,13 +1,18 @@
 # Runbook: coding with no internet and no Claude
 
-For a person sitting at ML5F3PJ. Do the steps in order and stop when step 5 says `ok`.
-Every `python scripts/...` command runs in PowerShell from the checkout:
+For a person sitting at the GPU desktop. Do the steps in order and stop when step 5 says
+`ok`. Every `python scripts/...` command runs in PowerShell from the checkout:
 
 ```powershell
-cd C:\Users\alexa\vs-code\offline-ai
+cd ~\vs-code\offline-ai
 ```
 
 Each script also writes what it found to a file under `logs\`, and prints that path.
+
+PCs are named here by their alias in `models.toml` (`gpu-desktop`, `cpu-desktop`,
+`laptop`, `thin-laptop`). Which real PC each one is, its address and how to reach it
+are in `hosts.local.toml` beside this file, which git never shares. A copy is kept in
+`C:\offline-ai\hosts.local.toml` on every PC.
 
 ## Before an outage
 
@@ -33,10 +38,10 @@ Turn on the PCs you need. Only the first is essential:
 
 | PC | What it gives you |
 | --- | --- |
-| desktop-ml5f3pj (this one) | `main`, the better model, and the mirrors |
-| desktop-900mt6f | `fallback`, the slower model |
-| desktop-b9fc8vp | autocomplete and code search |
-| alex-pc | a second PC to code on; the scripts also go through it to administer this PC |
+| gpu-desktop (this one) | `main`, the better model, and the mirrors |
+| laptop | `fallback`, the slower model |
+| cpu-desktop | autocomplete and code search |
+| thin-laptop | a second PC to code on; the scripts also go through it to administer this PC |
 
 Then:
 
@@ -73,8 +78,8 @@ python scripts/serve.py start --role main
 A server starts by itself when its PC boots, and needs a minute or more to load its model.
 If it keeps stopping, read `C:\offline-ai\logs\<role>.log` on its PC.
 
-If alex-pc is off, `main` shows an SSH error here even when it is fine, because this PC is
-checked by way of alex-pc. Step 5 does not need alex-pc.
+If the thin laptop is off, `main` shows an SSH error here even when it is fine, because
+this PC is checked by way of it. Step 5 does not need it.
 
 ## 4. Is the router running?
 
@@ -92,7 +97,7 @@ you log on:
 Start-ScheduledTask offline-ai-router
 ```
 
-If alex-pc is off, this PC shows an SSH error here too. Open
+If the thin laptop is off, this PC shows an SSH error here too. Open
 <http://127.0.0.1:8090/router/status> in a browser instead.
 
 ## 5. Does it all work?
@@ -114,7 +119,7 @@ The last line starts with `ok` when nothing installed fails. While D2R runs, `ma
 
 | You want to | Open |
 | --- | --- |
-| ask a question | the chat page in a browser: <http://100.100.229.119:8082> (`main`) or <http://100.85.216.78:8081> (`fallback`) |
+| ask a question | the chat page in a browser: each server's own, at the `url` `python scripts/serve.py plan` prints for `main` or `fallback` |
 | write code with suggestions as you type, or ask about the open file | VS Code with the Continue extension |
 | have a few files changed from a terminal | `aider`, in the project's folder |
 | hand over a small task, step by step | `opencode`, or the Claude Code profile below |
@@ -191,8 +196,8 @@ python scripts/serve.py stop --role main
 python scripts/serve.py start --role main
 ```
 
-**Both are down.** Tools get the error `no backend answered`. Check that desktop-900mt6f
-is on and awake, then go back to step 1.
+**Both are down.** Tools get the error `no backend answered`. Check that the laptop is on
+and awake, then go back to step 1.
 
 ## Tailscale does not come up
 
@@ -205,11 +210,11 @@ This PC can still run `main` for itself:
    python scripts/serve.py plan --role main
    ```
 
-2. Run that command in its own window with `--host 100.100.229.119` changed to
-   `--host 127.0.0.1`. Leave the window open. Close D2R first.
+2. Run that command in its own window with the address after `--host` (this PC's
+   Tailscale address) changed to `127.0.0.1`. Leave the window open. Close D2R first.
 3. The chat page is now <http://127.0.0.1:8082>.
-4. For the other tools, edit `C:\offline-ai\run\router.json`, changing
-   `http://100.100.229.119:8082` to `http://127.0.0.1:8082`, then restart the router:
+4. For the other tools, edit `C:\offline-ai\run\router.json`: in `main`'s `url`, change
+   the same address to `127.0.0.1`, keeping `:8082`. Then restart the router:
 
    ```powershell
    Stop-ScheduledTask offline-ai-router
@@ -222,7 +227,7 @@ which puts the normal addresses back.
 ## Restoring a PC
 
 The hub (this PC) holds the installers, every PC's models and the mirrors. `<pc>` below is
-the PC's name in `models.toml`, such as `desktop-b9fc8vp`.
+the PC's alias in `models.toml`, such as `cpu-desktop`.
 
 **Signing a reinstalled PC in to Tailscale needs the internet.** Until it can sign in,
 the rest of the PCs carry on without it.
@@ -230,29 +235,33 @@ the rest of the PCs carry on without it.
 1. Copy `C:\offline-ai\cache\installers` from the hub to a USB stick.
 2. On the new PC, install Python, Git, OpenSSH and Tailscale from it. Sign in to
    Tailscale. A PC you code on also needs Node and VS Code.
-3. Let the hub in: add the hub's public key (`C:\Users\alexa\.ssh\id_*.pub`) to
-   `C:\ProgramData\ssh\administrators_authorized_keys` on the new PC. On the hub,
-   `ssh <pc> hostname` must then answer without asking for a password.
-4. Compare the new PC's `tailscale ip -4` with its `tailscale_ip` in `models.toml`. If it
-   changed, correct it there, then run `python scripts/clients.py render`.
+3. Let the hub in: add the hub's public key (`~\.ssh\id_*.pub`) to
+   `C:\ProgramData\ssh\administrators_authorized_keys` on the new PC. On the hub, ssh to
+   the PC's `ssh` target from `hosts.local.toml`, running `hostname`: it must answer
+   without asking for a password.
+4. Compare the new PC's `tailscale ip -4` and `hostname` with its entry in
+   `hosts.local.toml`. If either changed, correct it there and in
+   `C:\offline-ai\hosts.local.toml`, and copy that file to the new PC's `C:\offline-ai`.
 5. On the hub, send the files and check them:
 
    ```powershell
    python scripts/distribute.py --host <pc>
    python scripts/distribute.py --host <pc> --go
    python scripts/verify.py --host <pc>
-   scp -r C:/offline-ai/git <pc>:C:/offline-ai/
    ```
 
+   and copy `C:\offline-ai\git` to the new PC the same way as the USB stick, or with
+   `scp -r` to its `ssh` target.
+
    The first only lists what would be sent.
-6. If the PC runs a server (any but alex-pc):
+6. If the PC runs a server (any but the thin laptop):
 
    ```powershell
    python scripts/serve.py install --host <pc>
    python scripts/serve.py register --host <pc>
    ```
 
-7. If it is a PC you code on (alex-pc), or its address changed in step 4:
+7. If it is a PC you code on (the thin laptop), or its address changed in step 4:
 
    ```powershell
    python scripts/router.py install

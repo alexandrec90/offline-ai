@@ -3,7 +3,7 @@
 
     python scripts/distribute.py                       # plan: what every other PC lacks
     python scripts/distribute.py --go                  # send it, hash-checked on arrival
-    python scripts/distribute.py --go --host desktop-900mt6f
+    python scripts/distribute.py --go --host laptop
 
 Run it on the hub (the PC `scripts/fetch.py` downloaded to). Nothing here touches the
 internet. Results go to `logs/distribute.json`, overwritten each run.

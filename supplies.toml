@@ -10,10 +10,10 @@
 # checked by size alone.
 
 schema = 1
-hub = "desktop-ml5f3pj"        # the PC that downloads; the others are filled from it
+hub = "gpu-desktop"            # the PC that downloads; the others are filled from it
 
 [projects]
-root = 'C:\Users\alexa\vs-code'
+root = "~/vs-code"             # expanded per user: no account name in a committed file
 
 # The wheels themselves come from the projects' uv.lock and requirements*.txt.
 [pip]

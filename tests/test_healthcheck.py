@@ -105,13 +105,13 @@ def test_probe_script_lists_the_files_and_the_games(real):
     [
         (marker(missing=[r"C:\offline-ai\models\m.gguf"], yielding=True), NOT_YET, "lacks m.gguf"),
         (marker(missing=[], yielding=True), FAIL, "while D2R.exe runs"),
-        (marker(missing=[], yielding=False), FAIL, "installed on desktop-ml5f3pj, but: refused"),
+        (marker(missing=[], yielding=False), FAIL, "installed on gpu-desktop, but: refused"),
         ((255, "timed out"), FAIL, "nor over SSH"),
     ],
 )
 def test_a_silent_server_is_explained(real, reply, state, words):
     got = healthcheck.why_silent(
-        real, real.roles["main"], "alex-pc", OSError("refused"), lambda argv, t: reply
+        real, real.roles["main"], "thin-laptop", OSError("refused"), lambda argv, t: reply
     )
     assert got.state == state and words in got.detail
 
@@ -124,14 +124,14 @@ def test_this_pc_is_probed_without_ssh_and_another_with_it(real):
         return marker(missing=["x"], yielding=False)
 
     for role in ("main", "fallback"):
-        healthcheck.check_role(real, real.roles[role], "desktop-ml5f3pj", refuse, runner)
+        healthcheck.check_role(real, real.roles[role], "gpu-desktop", refuse, runner)
     assert calls == ["powershell", "ssh"]
 
 
 @pytest.mark.parametrize(
     ("reply", "state", "words"),
     [
-        (Reply(200, b'{"status": "ok"}'), OK, "100.85.216.78:8081"),
+        (Reply(200, b'{"status": "ok"}'), OK, "100.64.0.3:8081"),
         (Reply(503, b""), FAIL, "still loading"),
         (Reply(400, b'{"error": "parsing"}'), FAIL, "HTTP 400, not llama-server's"),
         (Reply(200, b"<html>"), FAIL, "not llama-server's"),
@@ -183,7 +183,7 @@ def test_check_chat_asks_the_roles_own_server(real):
 
     got = healthcheck.check_chat(real, real.roles["fallback"], "/v1/messages", server)
     assert got.state == OK and got.name == "fallback /v1/messages"
-    assert seen == ["http://100.85.216.78:8081/v1/messages"]
+    assert seen == ["http://100.64.0.3:8081/v1/messages"]
 
 
 def test_check_servers_prompts_only_the_chat_servers_that_are_up(real):
@@ -234,7 +234,7 @@ def test_urls_in_finds_servers_not_schemas():
 
 def test_endpoints_cover_every_role_and_the_router(real):
     known = healthcheck.endpoints(real, dict.fromkeys(real.roles, OK), FAIL)
-    assert known["127.0.0.1:8090"] == FAIL and known["100.76.121.58:8012"] == OK
+    assert known["127.0.0.1:8090"] == FAIL and known["100.64.0.2:8012"] == OK
 
 
 def test_a_client_is_as_good_as_the_worst_server_it_points_at():

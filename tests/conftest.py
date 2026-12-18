@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -11,6 +12,11 @@ from types import ModuleType
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Every test sees the committed example identity, never this PC's hosts.local.toml: the
+# same addresses in CI and on a workstation. A local-tier test that needs the real one
+# asks for `manifest.real_identity()`.
+os.environ["OFFLINE_AI_HOSTS"] = str(REPO_ROOT / "hosts.example.toml")
 
 
 def load_script(name: str) -> ModuleType:

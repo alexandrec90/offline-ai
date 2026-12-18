@@ -8,7 +8,7 @@ This PC is the hub: it fetches what *any* host needs into its own store, and the
 PCs are filled from it over the LAN, never from the internet. Narrow with `--host`.
 
     python scripts/fetch.py                              # dry run, every host's needs
-    python scripts/fetch.py --host desktop-900mt6f       # dry run, one host
+    python scripts/fetch.py --host laptop      # dry run, one host
     python scripts/fetch.py --go --max-mbps 4 --window 01:00-07:00
     python scripts/fetch.py --schedule 01:00 --window 01:00-07:00 --max-mbps 6
 

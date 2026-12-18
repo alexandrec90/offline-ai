@@ -3,7 +3,7 @@
 
     python scripts/verify.py                    # this PC
     python scripts/verify.py --all-hosts        # every PC, the others over SSH
-    python scripts/verify.py --host desktop-b9fc8vp --quick   # size only, no hashing
+    python scripts/verify.py --host cpu-desktop --quick   # size only, no hashing
     python scripts/verify.py --hub              # this PC's store holds what every host needs
 
 Exit 0 when everything checked is present with the pinned sha256, 1 otherwise. The

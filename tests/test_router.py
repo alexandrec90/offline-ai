@@ -316,9 +316,9 @@ def real():
 
 def test_build_parser_and_pick_clients(cli, real):
     assert cli.build_parser().parse_args([]).action == "plan"
-    assert cli.pick_clients(real, []) == ["desktop-ml5f3pj", "alex-pc"]
+    assert cli.pick_clients(real, []) == ["gpu-desktop", "thin-laptop"]
     with pytest.raises(manifest.ManifestError, match="not a client"):
-        cli.pick_clients(real, ["desktop-b9fc8vp"])
+        cli.pick_clients(real, ["cpu-desktop"])
 
 
 def test_plan_lines_name_each_endpoint_and_where_a_cloud_key_lives(cli, real):
@@ -344,12 +344,12 @@ class FakeClient:
 
 def test_install_on_another_pc_copies_both_files_then_registers(cli, real):
     fake = FakeClient()
-    out = cli.install_one(real, "alex-pc", "desktop-ml5f3pj", fake)
+    out = cli.install_one(real, "thin-laptop", "gpu-desktop", fake)
     assert out["registered"] == "offline-ai-router"
     scps = [c for c in fake.calls if c[0] == "scp"]
     assert [c[-1] for c in scps] == [
-        "alex-pc:C:/offline-ai/run/router.py",
-        "alex-pc:C:/offline-ai/run/router.json",
+        "thin-laptop:C:/offline-ai/run/router.py",
+        "thin-laptop:C:/offline-ai/run/router.json",
     ]
 
 
@@ -358,21 +358,21 @@ def test_install_here_copies_locally_and_registers_through_the_hop(
 ):
     monkeypatch.setattr(router_deploy, "run_dir", lambda m: str(tmp_path / "run"))
     fake = FakeClient()
-    cli.install_one(real, "desktop-ml5f3pj", "desktop-ml5f3pj", fake)
+    cli.install_one(real, "gpu-desktop", "gpu-desktop", fake)
     assert (tmp_path / "run" / "router.py").exists()
     assert not any(c[0] == "scp" for c in fake.calls)
-    assert fake.calls[-1][len(remote.SSH_OPTS) + 1] == "alex-pc"
+    assert fake.calls[-1][len(remote.SSH_OPTS) + 1] == "thin-laptop"
 
 
 def test_act_reports_a_failed_copy_and_a_stopped_router(cli, real):
-    results = cli.act(real, "install", ["alex-pc"], "desktop-ml5f3pj", FakeClient(scp_code=1))
+    results = cli.act(real, "install", ["thin-laptop"], "gpu-desktop", FakeClient(scp_code=1))
     assert "scp router.py" in results[0]["result"]["error"]
     assert cli.failed(results) == results
 
     def stopped(argv, timeout):
         return 0, remote.MARKER + json.dumps({"running": False, "error": "refused"})
 
-    results = cli.act(real, "status", ["alex-pc"], "desktop-ml5f3pj", stopped)
+    results = cli.act(real, "status", ["thin-laptop"], "gpu-desktop", stopped)
     assert cli.failed(results) == results
     assert cli.failed([{"host": "h", "result": {"running": True}}]) == []
 
@@ -387,7 +387,7 @@ def test_main_plan_and_unknown_client(cli, capsys):
 
 def test_main_action_writes_results(cli, monkeypatch):
     monkeypatch.setattr(
-        cli, "act", lambda m, a, hosts, here: [{"host": "alex-pc", "result": {"running": True}}]
+        cli, "act", lambda m, a, hosts, here: [{"host": "thin-laptop", "result": {"running": True}}]
     )
     assert cli.main(["status"]) == 0
     assert json.loads(cli.LOG.read_text(encoding="utf-8"))["ok"] is True
