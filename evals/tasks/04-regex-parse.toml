@@ -1,0 +1,72 @@
+id = "regex-parse"
+title = "Parse log lines with a regex"
+kind = "code"
+timeout = 20
+prompt = '''
+Write `parse_line(line: str) -> dict | None`, standard library only, in one python code
+block. It parses one line of a log in this format:
+
+    2026-12-14 03:12:55 WARN [fetch] retry 2/5 for model.gguf
+
+into `{"ts": "2026-12-14 03:12:55", "level": "WARN", "source": "fetch",
+"message": "retry 2/5 for model.gguf"}`.
+
+- `level` is one of DEBUG, INFO, WARN, ERROR.
+- `source` is one or more letters, digits, `_`, `-` or `.` between square brackets.
+- `message` is the rest of the line after one space, trailing whitespace and the newline
+  removed; it may be empty, in which case the space before it may be missing too.
+- Any line that does not match the whole format, a blank line included, returns None.
+'''
+check = '''
+from solution import parse_line
+
+assert parse_line("2026-12-14 03:12:55 WARN [fetch] retry 2/5 for model.gguf\n") == {
+    "ts": "2026-12-14 03:12:55",
+    "level": "WARN",
+    "source": "fetch",
+    "message": "retry 2/5 for model.gguf",
+}
+got = parse_line("2026-01-02 00:00:00 ERROR [serve.main] exit 3 [code=0xC0000005]   ")
+assert got == {
+    "ts": "2026-01-02 00:00:00",
+    "level": "ERROR",
+    "source": "serve.main",
+    "message": "exit 3 [code=0xC0000005]",
+}, got
+got = parse_line("2026-01-02 10:11:12 INFO [git_mirror-2]")
+assert got is not None and got["message"] == "" and got["source"] == "git_mirror-2", got
+for bad in (
+    "",
+    "   ",
+    "2026-12-14 03:12:55 NOTICE [fetch] x",
+    "2026-12-14 03:12:55 WARN fetch x",
+    "2026-12-14 03:12 WARN [fetch] x",
+    "26-12-14 03:12:55 WARN [fetch] x",
+    "2026-12-14 03:12:55 WARN [] x",
+    "2026-12-14 03:12:55 WARN [a b] x",
+    "x 2026-12-14 03:12:55 WARN [fetch] x",
+    "2026-12-14 03:12:55 warn [fetch] x",
+):
+    assert parse_line(bad) is None, f"parse_line({bad!r}) = {parse_line(bad)!r}, want None"
+'''
+reference = '''
+```python
+import re
+
+_LINE = re.compile(
+    r"(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) "
+    r"(?P<level>DEBUG|INFO|WARN|ERROR) "
+    r"\[(?P<source>[A-Za-z0-9_.-]+)\]"
+    r"(?: (?P<message>.*))?"
+)
+
+
+def parse_line(line: str) -> dict | None:
+    match = _LINE.fullmatch(line.rstrip())
+    if not match:
+        return None
+    found = match.groupdict()
+    found["message"] = (found["message"] or "").rstrip()
+    return found
+```
+'''

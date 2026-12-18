@@ -1,0 +1,35 @@
+id = "explain-traceback"
+title = "Explain a traceback in one sentence"
+kind = "rubric"
+max_words = 60
+prompt = '''
+In one sentence, and no code, why does this fail?
+
+```python
+import re
+
+def build_number(tag):
+    return int(re.match(r"v(\d+)", tag).group(1))
+
+print(build_number("build-v42"))
+```
+
+```text
+Traceback (most recent call last):
+  File "tags.py", line 6, in <module>
+    print(build_number("build-v42"))
+  File "tags.py", line 4, in build_number
+    return int(re.match(r"v(\d+)", tag).group(1))
+AttributeError: 'NoneType' object has no attribute 'group'
+```
+'''
+# The cause has two halves: re.match returned None, because it only matches at the start
+# of the string (re.search would find "v42").
+keywords = [
+    ["none", "no match", "not match", "doesn't match", "fails to match", "failed to match"],
+    ["start", "beginning", "anchor", "re.search", "search("],
+]
+reference = '''
+`re.match` only matches at the start of the string, so on "build-v42" it returns None and
+`.group(1)` is called on None; `re.search` would find "v42".
+'''

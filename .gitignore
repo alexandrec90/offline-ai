@@ -27,6 +27,10 @@ hosts.local.toml
 *.pem
 *.key
 
+# The owner's private eval tasks (`scripts/eval.py` loads them beside `evals/tasks/`):
+# they may hold private code, and this repository is public.
+evals/local/
+
 # Runtime output. `logs/` holds the diagnostic artifacts the fixer skills read;
 # they are regenerated on every run and must never be committed.
 logs/

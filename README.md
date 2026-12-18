@@ -54,6 +54,8 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   lookup.py              cached registry metadata (release files, tarball sizes)
   healthcheck.py         does each server, the router and each client config answer?
   mirror_check.py        does each mirror install one small package, or clone?
+  evals.py               the quick coding eval: tasks, sandboxed checks, targets, summary
+evals/tasks/             the eval's tasks, each with a prompt, a check and a reference answer
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
@@ -62,6 +64,7 @@ scripts/
   router.py              plan | install | status (the router on each client PC)
   mirror_*.py            pip, npm, git, docs, installers: dry run by default; --go fetches
   healthcheck.py         every installed piece: ok, fail or not-yet-installed; works unplugged
+  eval.py                dry run by default; --go scores a model on evals/tasks, --against another
 tests/                   pytest, one file per module
 ```
 
@@ -193,6 +196,40 @@ Each server speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthro
 (`/v1/messages`), and serves a web chat UI at its root. Logs:
 `C:\offline-ai\logs\<role>.log` (the previous run in `.log.1`) and `<role>.events.log`
 (starts, exits, yields).
+
+## Trying a new model
+
+A model earns a role by beating today's on the same small tasks, not by its model card.
+
+1. **Add it.** `python scripts/add-model.py <hf-repo> --quant <quant> --host <alias>`
+   prints the `[[artifact]]` entry and whether it fits each PC; `--write` adds it to
+   `models.toml` as optional (until that script lands, write the entry by hand in the same
+   style). Fetch it on purpose: `python scripts/fetch.py --id <id> --go`.
+2. **Serve it beside today's,** on a free port: another `llama-server -m <gguf> --port
+   8099` with the entry's flags, an external engine, or a cloud API.
+3. **Eval it against today's:**
+
+   ```bash
+   python scripts/eval.py                                     # dry run: tasks and targets
+   python scripts/eval.py --go --url http://127.0.0.1:8099/v1 --model cand --against router
+   python scripts/eval.py --go --role fallback                # one role's own server
+   python scripts/eval.py --go --url https://openrouter.ai/api/v1 --model qwen/qwen3-coder \
+       --key-env OPENROUTER_API_KEY --against router          # a cloud model; key from the env
+   ```
+
+   Each task in `evals/tasks/*.toml` is sent at temperature 0. A code task's reply must
+   hold a fenced python block, run against the task's `check` in a subprocess, in a fresh
+   temp directory, with a timeout and without this environment's keys; the prose task is
+   scored by keyword groups. The terminal shows pass/fail and seconds per task side by
+   side, and tokens/s per target; `logs/eval.json` holds that and every answer.
+   `--against` takes `router`, a role name, or a URL with `--against-model`. A `--go` run
+   is skipped while D2R runs, since `main` is stopped then (`--no-yield` overrides).
+   Private tasks go in `evals/local/`, which git ignores and the eval loads too. Every
+   task carries a `reference` answer, and a test holds each check to it.
+4. **Switch the role:** `model = "<id>"` under `[roles.main]` (or whichever), then
+   `python scripts/serve.py register --role main`.
+5. **Register it everywhere:** `python scripts/router.py install` and
+   `python scripts/healthcheck.py`. Clients need nothing: they ask for `chat`.
 
 ## Coding clients
 

@@ -1,0 +1,125 @@
+id = "write-pytest"
+title = "Turn a description into pytest tests"
+kind = "code"
+timeout = 30
+prompt = '''
+Module `mathutil` has `clamp(value, low, high)`:
+
+- it returns `low` when `value < low`, `high` when `value > high`, and `value` otherwise;
+- the bounds are inclusive, so `clamp(5, 5, 9)` is 5 and `clamp(9, 5, 9)` is 9;
+- it raises `ValueError` when `low > high`.
+
+Write pytest tests for it, in one python code block: `from mathutil import clamp` at the
+top, then `test_` functions with plain `assert`s and `pytest.raises`. No fixtures, no
+parametrize, no classes, and do not define `clamp` yourself.
+'''
+check = '''
+import importlib
+import sys
+import types
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+# A stand-in for the one part of pytest the tests may use, so no install is needed.
+class _Raises:
+    def __init__(self, exc, match=None):
+        self.exc = exc
+    def __enter__(self):
+        return self
+    def __exit__(self, kind, value, tb):
+        if kind is None:
+            raise AssertionError(f"did not raise {self.exc.__name__}")
+        return issubclass(kind, self.exc)
+
+sys.modules["pytest"] = types.SimpleNamespace(raises=_Raises)
+
+CORRECT = """
+def clamp(value, low, high):
+    if low > high:
+        raise ValueError("low > high")
+    return max(low, min(value, high))
+"""
+MUTANTS = {
+    "never raises": """
+def clamp(value, low, high):
+    return max(low, min(value, high))
+""",
+    "returns high below the range": """
+def clamp(value, low, high):
+    if low > high:
+        raise ValueError("low > high")
+    if value < low:
+        return high
+    return min(value, high)
+""",
+    "ignores the upper bound": """
+def clamp(value, low, high):
+    if low > high:
+        raise ValueError("low > high")
+    return max(low, value)
+""",
+    "exclusive bounds": """
+def clamp(value, low, high):
+    if low > high:
+        raise ValueError("low > high")
+    if value <= low:
+        return low + 1 if low + 1 <= high else low
+    if value >= high:
+        return high - 1 if high - 1 >= low else high
+    return value
+""",
+}
+
+
+def run_tests(source):
+    """Each test's outcome with `mathutil` holding `source`: (name, error or None)."""
+    Path("mathutil.py").write_text(source, encoding="utf-8")
+    for name in ("mathutil", "solution"):
+        sys.modules.pop(name, None)
+    importlib.invalidate_caches()
+    mod = importlib.import_module("solution")
+    assert not hasattr(mod, "clamp") or mod.clamp.__module__ == "mathutil", "defines clamp itself"
+    tests = [(n, f) for n, f in vars(mod).items() if n.startswith("test_") and callable(f)]
+    assert tests, "no test_ functions"
+    results = []
+    for name, fn in tests:
+        try:
+            fn()
+            results.append((name, None))
+        except Exception as exc:
+            results.append((name, repr(exc)))
+    return results
+
+
+failed = [(n, e) for n, e in run_tests(CORRECT) if e]
+assert not failed, f"tests fail against a correct clamp: {failed}"
+for label, source in MUTANTS.items():
+    assert any(e for _, e in run_tests(source)), f"no test catches a clamp that {label}"
+'''
+reference = '''
+```python
+import pytest
+
+from mathutil import clamp
+
+
+def test_inside_the_range_is_unchanged():
+    assert clamp(7, 5, 9) == 7
+
+
+def test_the_bounds_are_inclusive():
+    assert clamp(5, 5, 9) == 5
+    assert clamp(9, 5, 9) == 9
+
+
+def test_below_and_above_the_range():
+    assert clamp(1, 5, 9) == 5
+    assert clamp(12, 5, 9) == 9
+
+
+def test_low_above_high_raises():
+    with pytest.raises(ValueError):
+        clamp(1, 9, 5)
+```
+'''
