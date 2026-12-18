@@ -38,22 +38,32 @@ def test_the_public_files_name_no_pc_address_or_account():
     assert not any(leaked.values()), leaked
     assert "pool" not in raw["store"]
     local_path = manifest.real_identity()
-    local = {} if local_path == manifest.EXAMPLE_PATH else tomllib.loads(
-        local_path.read_text(encoding="utf-8")
+    local = (
+        {}
+        if local_path == manifest.EXAMPLE_PATH
+        else tomllib.loads(local_path.read_text(encoding="utf-8"))
     )
     secrets = {str(v) for h in local.get("hosts", {}).values() for v in h.values()}
     secrets |= {str(v) for v in local.get("store", {}).values()}
     user = Path.home().name
     secrets |= {f"users\\{user}\\", f"users/{user}/"}  # the account, as a path segment
-    tracked = subprocess.run(
-        ["git", "ls-files", "-z"],  # noqa: S607 - git from PATH, as every CI job runs it
-        cwd=REPO_ROOT,
-        capture_output=True,
-        check=True,
-    ).stdout.decode().split("\0")
+    tracked = (
+        subprocess.run(
+            ["git", "ls-files", "-z"],  # noqa: S607 - git from PATH, as every CI job runs it
+            cwd=REPO_ROOT,
+            capture_output=True,
+            check=True,
+        )
+        .stdout.decode()
+        .split("\0")
+    )
     for rel in filter(None, tracked):
         path = REPO_ROOT / rel
-        if rel.startswith("scripts/hooks/") or not path.is_file() or path.suffix in {".png", ".ico"}:
+        if (
+            rel.startswith("scripts/hooks/")
+            or not path.is_file()
+            or path.suffix in {".png", ".ico"}
+        ):
             continue  # the vendored harness is devkit's, gated against drift there
         text = path.read_text(encoding="utf-8", errors="replace").lower()
         found = [s for s in secrets if len(s) > 3 and s.lower() in text]
@@ -96,7 +106,12 @@ def test_merge_identity_lays_the_local_file_over_models_toml():
     }
     merged = manifest.merge_identity(public, local, "here.toml")
     assert merged["store"] == {"root": "C:/s", "pool": "http://p"}
-    assert merged["hosts"]["a"] == {"ram_gb": 8, "build": "cpu", "tailscale_ip": "100.64.0.9", "hostname": "A-PC"}
+    assert merged["hosts"]["a"] == {
+        "ram_gb": 8,
+        "build": "cpu",
+        "tailscale_ip": "100.64.0.9",
+        "hostname": "A-PC",
+    }
     assert merged["endpoints"] == {"chat": ["x", "cloud"], "embed": ["e"]}
     assert "tailscale_ip" not in public["hosts"]["a"], "the public data is not modified"
 
