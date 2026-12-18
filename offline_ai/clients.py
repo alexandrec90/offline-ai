@@ -70,6 +70,11 @@ def role_url(m: Manifest, role: str) -> str:
 
 
 def claude_settings(m: Manifest) -> dict[str, Any]:
+    """Claude Code does not know the ID `chat`, so it would assume a 1M window and
+    overrun the chain instead of compacting. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is the
+    documented way to declare the window of an unrecognized ID with no `[1m]` suffix
+    (code.claude.com/docs/en/model-config, "Correct the window for a gateway or custom
+    model ID")."""
     model = CHAT
     return {
         "env": {
@@ -81,6 +86,7 @@ def claude_settings(m: Manifest) -> dict[str, Any]:
             "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
             "ANTHROPIC_SMALL_FAST_MODEL": model,
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(MAX_OUTPUT),
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(chat_context(m)),
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "DISABLE_AUTOUPDATER": "1",
             "DISABLE_TELEMETRY": "1",

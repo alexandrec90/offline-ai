@@ -41,6 +41,17 @@ def test_no_client_config_names_a_model_a_server_or_a_host(real):
     assert set(re.findall(r"http://([^/\"]+)", rendered)) == {"127.0.0.1:8090"}
 
 
+def test_claude_code_profile_declares_the_chat_window(real):
+    """`chat` is an ID Claude Code does not know: without this it assumes a 1M window."""
+    env = clients.claude_settings(real)["env"]
+    assert env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == str(clients.chat_context(real)) == "32768"
+    m = manifest.parse(_tweaked(lambda d: d["roles"]["fallback"].update(ctx=4096)))
+    assert clients.claude_settings(m)["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "4096"
+    rendered = json.loads(clients.render(m)["claude-code/settings.json"])
+    assert rendered["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "4096"
+    assert "[1m]" not in json.dumps(rendered), "a [1m] suffix would override the declared window"
+
+
 def test_chat_context_is_the_smallest_local_window_in_the_chat_chain(real):
     assert clients.chat_context(real) == 32768
     m = manifest.parse(_tweaked(lambda d: d["roles"]["fallback"].update(ctx=4096)))
