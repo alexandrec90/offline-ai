@@ -1,0 +1,113 @@
+id = "refactor"
+title = "Refactor without changing behaviour"
+kind = "code"
+timeout = 20
+prompt = '''
+Refactor this function so it is flat and readable: no `if` nested inside another `if`.
+Keep its name, its signature and exactly its behaviour, odd cases included. Give the whole
+refactored function in one python code block.
+
+```python
+def shipping_cost(weight_kg, express, country):
+    if weight_kg is not None:
+        if weight_kg > 0:
+            if country == "CA":
+                if express:
+                    if weight_kg > 20:
+                        return 60.0
+                    else:
+                        return 25.0 + weight_kg
+                else:
+                    if weight_kg > 20:
+                        return 30.0
+                    else:
+                        return 10.0 + weight_kg / 2
+            else:
+                if express:
+                    return 80.0
+                else:
+                    return 40.0
+        else:
+            raise ValueError("weight must be positive")
+    else:
+        return 0.0
+```
+'''
+check = '''
+import ast
+import inspect
+
+import solution
+from solution import shipping_cost
+
+
+def reference(weight_kg, express, country):
+    if weight_kg is not None:
+        if weight_kg > 0:
+            if country == "CA":
+                if express:
+                    if weight_kg > 20:
+                        return 60.0
+                    else:
+                        return 25.0 + weight_kg
+                else:
+                    if weight_kg > 20:
+                        return 30.0
+                    else:
+                        return 10.0 + weight_kg / 2
+            else:
+                if express:
+                    return 80.0
+                else:
+                    return 40.0
+        else:
+            raise ValueError("weight must be positive")
+    else:
+        return 0.0
+
+
+def outcome(fn, *args):
+    try:
+        return ("ok", fn(*args))
+    except ValueError:
+        return ("ValueError", None)
+
+
+for weight in (None, -3, 0, 0.5, 1, 7, 20, 20.01, 50):
+    for express in (True, False, 0, 1):
+        for country in ("CA", "US", "ca", ""):
+            want = outcome(reference, weight, express, country)
+            got = outcome(shipping_cost, weight, express, country)
+            assert got == want, f"{(weight, express, country)}: got {got}, want {want}"
+
+def deepest_if(node, depth=0):
+    """How many `if`s deep the code goes; an `elif` is the same level as its `if`."""
+    if isinstance(node, ast.If):
+        inner = [deepest_if(child, depth + 1) for child in node.body]
+        if len(node.orelse) == 1 and isinstance(node.orelse[0], ast.If):
+            inner.append(deepest_if(node.orelse[0], depth))
+        else:
+            inner += [deepest_if(child, depth + 1) for child in node.orelse]
+        inner.append(depth + 1)
+        return max(inner)
+    return max([deepest_if(c, depth) for c in ast.iter_child_nodes(node)], default=depth)
+
+
+depth = deepest_if(ast.parse(inspect.getsource(solution)))
+assert depth <= 1, f"an if is nested inside another ({depth} deep)"
+'''
+reference = '''
+```python
+def shipping_cost(weight_kg, express, country):
+    if weight_kg is None:
+        return 0.0
+    if weight_kg <= 0:
+        raise ValueError("weight must be positive")
+    if country != "CA":
+        return 80.0 if express else 40.0
+    heavy = weight_kg > 20
+    if express:
+        return 60.0 if heavy else 25.0 + weight_kg
+    return 30.0 if heavy else 10.0 + weight_kg / 2
+```
+'''

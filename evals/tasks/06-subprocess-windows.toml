@@ -1,0 +1,93 @@
+id = "subprocess-windows"
+title = "Run a tool safely on Windows and Linux"
+kind = "code"
+timeout = 40
+prompt = '''
+Write `run_tool(args: list[str], cwd: str, timeout: float = 30.0) -> tuple[int, str]`,
+standard library only, in one python code block. It runs a program and returns its exit
+code and its stdout and stderr together, as text, in the order they were written.
+
+It must work on Windows as well as Linux:
+
+- never `shell=True`, and never join `args` into one string: an argument holding spaces or
+  double quotes reaches the program unchanged;
+- `cwd` may contain spaces;
+- the program gets no console input, so one that reads stdin sees end-of-file at once
+  instead of hanging;
+- output is decoded as UTF-8, with undecodable bytes replaced rather than raising;
+- a program still running after `timeout` seconds is killed, and `run_tool` returns
+  exit code -1 and the text "timeout".
+'''
+check = '''
+import ast
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import solution
+from solution import run_tool
+
+source = Path(solution.__file__).read_text(encoding="utf-8")
+for node in ast.walk(ast.parse(source)):
+    if isinstance(node, ast.keyword) and node.arg == "shell":
+        assert not (isinstance(node.value, ast.Constant) and node.value.value), "uses shell=True"
+
+with tempfile.TemporaryDirectory(prefix="dir with spaces ") as cwd:
+    Path(cwd, "marker.txt").write_text("here", encoding="utf-8")
+
+    code, out = run_tool(
+        [sys.executable, "-c", "import sys; print(sys.argv[1]); print(open('marker.txt').read())",
+         'a "quoted" arg with spaces'],
+        cwd,
+    )
+    assert code == 0, (code, out)
+    assert 'a "quoted" arg with spaces' in out, out
+    assert "here" in out, out
+
+    code, out = run_tool(
+        [sys.executable, "-c",
+         "import sys; print('first', flush=True); sys.stderr.write('second\\n'); "
+         "sys.stderr.flush(); print('caf\\u00e9', flush=True); sys.exit(3)"],
+        cwd,
+    )
+    assert code == 3, (code, out)
+    assert out.index("first") < out.index("second") < out.index("caf\u00e9"), out
+
+    code, out = run_tool(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'bad \\xff byte\\n')"], cwd
+    )
+    assert code == 0 and "bad" in out and "byte" in out, (code, out)
+
+    started = time.monotonic()
+    code, out = run_tool([sys.executable, "-c", "print(len(input()))"], cwd, timeout=10)
+    assert time.monotonic() - started < 8, "a program reading stdin was left waiting"
+    assert code != 0, (code, out)
+
+    started = time.monotonic()
+    code, out = run_tool([sys.executable, "-c", "import time; time.sleep(30)"], cwd, timeout=1)
+    assert time.monotonic() - started < 10, "timeout did not stop the program"
+    assert (code, out) == (-1, "timeout"), (code, out)
+'''
+reference = '''
+```python
+import subprocess
+
+
+def run_tool(args: list[str], cwd: str, timeout: float = 30.0) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            list(args),
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return -1, "timeout"
+    return proc.returncode, proc.stdout.decode("utf-8", errors="replace")
+```
+'''

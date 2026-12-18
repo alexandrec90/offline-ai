@@ -1,0 +1,50 @@
+id = "docstring-function"
+title = "Write a pure function to its docstring"
+kind = "code"
+timeout = 20
+prompt = '''
+Implement this function, standard library only, in one python code block:
+
+```python
+def parse_duration(text: str) -> int:
+    """Seconds in a duration such as "1h30m", "45s", "2h" or "1h2m3s".
+
+    Units are h, m and s, each at most once and in that order; each number is a
+    non-negative integer. Surrounding whitespace is ignored and units are case-insensitive.
+    Raise ValueError for anything else: "", "abc", "5", "1x", "m5", "1m1h", "1h1h".
+    """
+```
+'''
+check = '''
+from solution import parse_duration
+
+cases = {
+    "1h30m": 5400, "45s": 45, "2h": 7200, "1h2m3s": 3723, "0s": 0,
+    "  10M ": 600, "1H": 3600, "90m": 5400, "2m5s": 125,
+}
+for text, want in cases.items():
+    got = parse_duration(text)
+    assert got == want, f"parse_duration({text!r}) = {got!r}, want {want}"
+for bad in ("", "abc", "5", "1x", "m5", "1m1h", "1h1h", "h", "-1s", "1.5h", "1h 30m"):
+    try:
+        parse_duration(bad)
+    except ValueError:
+        continue
+    raise AssertionError(f"parse_duration({bad!r}) did not raise ValueError")
+'''
+reference = '''
+```python
+import re
+
+_DURATION = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", re.IGNORECASE)
+
+
+def parse_duration(text: str) -> int:
+    text = text.strip()
+    match = _DURATION.fullmatch(text)
+    if not text or not match:
+        raise ValueError(f"not a duration: {text!r}")
+    h, m, s = (int(g) if g else 0 for g in match.groups())
+    return h * 3600 + m * 60 + s
+```
+'''

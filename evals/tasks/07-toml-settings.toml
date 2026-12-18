@@ -1,0 +1,103 @@
+id = "toml-settings"
+title = "A TOML-reading settings helper"
+kind = "code"
+timeout = 20
+prompt = '''
+Write `load_settings(path) -> dict`, standard library only (Python 3.12), in one python
+code block. It reads a TOML file's `[server]` table over these defaults:
+
+    {"host": "127.0.0.1", "port": 8080, "workers": 1}
+
+- `path` is a `str` or a `pathlib.Path`. A file that does not exist gives the defaults.
+- Other tables in the file are ignored; a file with no `[server]` gives the defaults.
+- A key in `[server]` that is not one of the three raises `ValueError` naming the key.
+- `port` must be an int from 1 to 65535 and `workers` an int of at least 1, else
+  `ValueError`. A bool is not an int here.
+- A file that is not valid TOML raises `ValueError` too.
+- Returns a new dict each call; the defaults are never changed.
+'''
+check = '''
+from pathlib import Path
+
+from solution import load_settings
+
+DEFAULTS = {"host": "127.0.0.1", "port": 8080, "workers": 1}
+
+
+def write(name, text):
+    Path(name).write_text(text, encoding="utf-8")
+    return name
+
+
+assert load_settings("missing.toml") == DEFAULTS
+assert load_settings(Path("missing.toml")) == DEFAULTS
+first = load_settings("missing.toml")
+first["port"] = 1
+assert load_settings("missing.toml") == DEFAULTS, "the defaults were changed"
+
+write("a.toml", '[server]\nport = 9000\n\n[other]\nport = "x"\n')
+assert load_settings("a.toml") == {"host": "127.0.0.1", "port": 9000, "workers": 1}
+assert load_settings(Path("a.toml"))["port"] == 9000
+
+write("b.toml", 'title = "x"\n')
+assert load_settings("b.toml") == DEFAULTS
+
+write("c.toml", '[server]\nhost = "0.0.0.0"\nworkers = 4\nport = 65535\n')
+assert load_settings("c.toml") == {"host": "0.0.0.0", "port": 65535, "workers": 4}
+
+write("unicode.toml", '[server]\nhost = "caf\u00e9.local"\n')
+assert load_settings("unicode.toml")["host"] == "caf\u00e9.local"
+
+bad = {
+    "d.toml": '[server]\nprot = 1\n',
+    "e.toml": '[server]\nport = 0\n',
+    "f.toml": '[server]\nport = 70000\n',
+    "g.toml": '[server]\nport = "80"\n',
+    "h.toml": '[server]\nworkers = 0\n',
+    "i.toml": '[server]\nport = true\n',
+    "j.toml": '[server\nport = 1\n',
+}
+for name, text in bad.items():
+    write(name, text)
+    try:
+        load_settings(name)
+    except ValueError as exc:
+        if name == "d.toml":
+            assert "prot" in str(exc), f"the error does not name the key: {exc}"
+        continue
+    raise AssertionError(f"{text!r} did not raise ValueError")
+'''
+reference = '''
+```python
+import tomllib
+from pathlib import Path
+
+DEFAULTS = {"host": "127.0.0.1", "port": 8080, "workers": 1}
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def load_settings(path) -> dict:
+    settings = dict(DEFAULTS)
+    path = Path(path)
+    if not path.exists():
+        return settings
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    server = data.get("server", {})
+    for key, value in server.items():
+        if key not in DEFAULTS:
+            raise ValueError(f"unknown key in [server]: {key}")
+        settings[key] = value
+    if not _is_int(settings["port"]) or not 1 <= settings["port"] <= 65535:
+        raise ValueError(f"port must be an int from 1 to 65535: {settings['port']!r}")
+    if not _is_int(settings["workers"]) or settings["workers"] < 1:
+        raise ValueError(f"workers must be an int of at least 1: {settings['workers']!r}")
+    return settings
+```
+'''

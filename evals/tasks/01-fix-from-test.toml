@@ -1,0 +1,53 @@
+id = "fix-from-test"
+title = "Fix a failing function from its test"
+kind = "code"
+timeout = 20
+prompt = '''
+This function fails its test. Fix the function (not the test) and give me the whole fixed
+function in one python code block.
+
+```python
+def chunked(items, size):
+    """Split `items` into lists of at most `size` elements, in order."""
+    out = []
+    for i in range(0, len(items) - size + 1, size):
+        out.append(items[i:i + size])
+    return out
+```
+
+```python
+import pytest
+
+def test_chunked():
+    assert chunked([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]
+    assert chunked([1, 2, 3], 3) == [[1, 2, 3]]
+    assert chunked([], 3) == []
+    with pytest.raises(ValueError):
+        chunked([1], 0)
+```
+'''
+check = '''
+from solution import chunked
+
+assert chunked([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]
+assert chunked([1, 2, 3], 3) == [[1, 2, 3]]
+assert chunked([], 3) == []
+assert chunked([1, 2], 5) == [[1, 2]]
+assert chunked(list(range(7)), 3) == [[0, 1, 2], [3, 4, 5], [6]]
+for bad in (0, -1):
+    try:
+        chunked([1], bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"chunked([1], {bad}) did not raise ValueError")
+'''
+reference = '''
+```python
+def chunked(items, size):
+    """Split `items` into lists of at most `size` elements, in order."""
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [items[i:i + size] for i in range(0, len(items), size)]
+```
+'''
