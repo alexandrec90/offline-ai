@@ -44,7 +44,10 @@ def plan_lines(config: dict) -> list[str]:
         default = "  (also the default)" if name == config.get("default") else ""
         lines.append(f"  {base}/{name}{default}")
         for b in chain:
-            where = b["url"] if b["provider"] == "local" else f"{b['url']}  key ${b['key_env']}"
+            where = {
+                "local": b["url"],
+                "placeholder": "answered by the router: no model",
+            }.get(b["provider"]) or f"{b['url']}  key ${b['key_env']}"
             lines.append(f"    -> {b['name']:12} {b['provider']:10} {where}")
     return lines
 

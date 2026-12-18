@@ -18,8 +18,11 @@ from offline_ai.manifest import ManifestError
 def test_the_committed_models_toml_is_valid():
     m = manifest.load()
     assert m.roles["main"].host == "gpu-desktop"
-    assert m.chain("chat") == ("main", "fallback")
+    assert m.chain("chat") == ("main", "fallback", "placeholder")
     assert [r.name for r in m.local_chain("autocomplete")] == ["autocomplete"]
+    assert m.providers["placeholder"].kind == manifest.PLACEHOLDER
+    for endpoint, chain in m.endpoints.items():
+        assert chain[-1] == "placeholder", f"{endpoint}: anything after the placeholder is never reached"
     assert m.providers["claude"].url == "https://api.anthropic.com"
     assert m.providers["claude"].key_env == "ANTHROPIC_API_KEY"
     assert "claude" not in m.chain("chat"), "local is the default: a cloud provider is opt-in"
@@ -242,6 +245,14 @@ def test_an_optional_model_a_role_runs_is_required():
     m = manifest.parse(data)
     assert not m.is_optional(m.artifact("alt"))
     assert [a.id for a in m.for_host("hub-pc")] == ["m1", "alt", "zip"]
+
+
+def test_a_placeholder_provider_needs_no_url_key_or_model():
+    data = manifest_data()
+    data["providers"] = {"stub": {"kind": "placeholder"}}
+    data["endpoints"]["chat"] = ["main", "stub"]
+    p = manifest.parse(data).providers["stub"]
+    assert (p.kind, p.url, p.key_env, p.model) == (manifest.PLACEHOLDER, "", "", "")
 
 
 def _mutated(path: list, value: object) -> dict:

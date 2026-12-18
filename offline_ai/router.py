@@ -14,6 +14,9 @@ router drops the client's placeholder key and adds the real one, read from the
 environment variable the config names, at request time. It also puts the provider's
 model name in place of the client's and removes the request fields the provider
 rejects. A cloud backend whose key is not set is skipped, which keeps local the default.
+A `placeholder` backend is answered by the router itself, in each API's own format
+(`placeholder_reply`): put last in a chain, it lets every client work end to end before
+any model exists, and its reply says that no model answered.
 
 Responses are streamed through as they arrive (server-sent events included), so a
 long generation is not buffered. `GET /router/status` reports each backend.
@@ -28,6 +31,7 @@ copied as one file to `C:\\offline-ai\\run\\router.py` on each client PC, beside
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -59,6 +63,15 @@ AUTH_HEADERS = {"authorization", "x-api-key"}
 RETRY_STATUSES = {429, 502, 503, 504, 529}
 LOCAL = "local"
 ANTHROPIC_VERSION = "2023-06-01"
+# A backend the router answers itself, with no model and no network: the last link of a
+# chain, so every client works end to end before any model is downloaded, and says so.
+PLACEHOLDER = "placeholder"
+PLACEHOLDER_TEXT = (
+    "[offline-ai placeholder] No model server answered, so this is a stand-in reply. "
+    "Either no model is installed yet (scripts/fetch.py downloads them) or every server "
+    "behind this endpoint is stopped. See http://127.0.0.1:8090/router/status."
+)
+EMBED_DIM = 1024  # Qwen3-Embedding-0.6B's; a request's `dimensions` overrides it
 
 
 @dataclass
@@ -220,6 +233,154 @@ def prepare(
     return target, sent, rewrite_body(body, backend.model, backend.drop_fields)
 
 
+def _sse(events: Sequence[tuple[str, dict[str, Any]]]) -> bytes:
+    """Server-sent events; an empty event name writes a bare `data:` line."""
+    out = []
+    for name, data in events:
+        line = f"data: {json.dumps(data)}\n\n"
+        out.append(f"event: {name}\n{line}" if name else line)
+    return "".join(out).encode("utf-8")
+
+
+def _anthropic_reply(model: str, stream: bool) -> tuple[str, bytes]:
+    message: dict[str, Any] = {
+        "id": "msg_placeholder",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": [{"type": "text", "text": PLACEHOLDER_TEXT}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 0, "output_tokens": 0},
+    }
+    if not stream:
+        return "application/json", json.dumps(message).encode("utf-8")
+    start = dict(message, content=[], stop_reason=None)
+    return "text/event-stream", _sse(
+        [
+            ("message_start", {"type": "message_start", "message": start}),
+            (
+                "content_block_start",
+                {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": PLACEHOLDER_TEXT},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                    "usage": {"output_tokens": 0},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+    )
+
+
+def _openai_chat_reply(model: str, stream: bool) -> tuple[str, bytes]:
+    base = {"id": "chatcmpl-placeholder", "created": 0, "model": model}
+    if not stream:
+        choice = {
+            "index": 0,
+            "message": {"role": "assistant", "content": PLACEHOLDER_TEXT},
+            "finish_reason": "stop",
+        }
+        body = dict(base, object="chat.completion", choices=[choice])
+        body["usage"] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        return "application/json", json.dumps(body).encode("utf-8")
+    delta = {"role": "assistant", "content": PLACEHOLDER_TEXT}
+    first = dict(base, object="chat.completion.chunk", choices=[{"index": 0, "delta": delta, "finish_reason": None}])
+    last = dict(base, object="chat.completion.chunk", choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}])
+    return "text/event-stream", _sse([("", first), ("", last)]) + b"data: [DONE]\n\n"
+
+
+def embedding(text: str, dim: int) -> list[float]:
+    """A stand-in vector: unit length and the same for the same text, never all zeros,
+    so an index built on it stores and compares without dividing by zero."""
+    raw: list[float] = []
+    seed = text.encode("utf-8")
+    while len(raw) < dim:
+        seed = hashlib.sha256(seed).digest()
+        raw += [b / 127.5 - 1.0 for b in seed]
+    vec = raw[:dim]
+    norm = sum(x * x for x in vec) ** 0.5 or 1.0
+    return [x / norm for x in vec]
+
+
+def _embeddings_reply(req: Mapping[str, Any], model: str) -> dict[str, Any]:
+    texts = req.get("input", "")
+    items = [texts] if isinstance(texts, str) else list(texts)
+    dim = int(req.get("dimensions") or EMBED_DIM)
+    data = [
+        {"object": "embedding", "index": i, "embedding": embedding(str(t), dim)}
+        for i, t in enumerate(items)
+    ]
+    return {"object": "list", "data": data, "model": model, "usage": {"prompt_tokens": 0, "total_tokens": 0}}
+
+
+def _as_json(payload: object) -> tuple[str, bytes]:
+    return "application/json", json.dumps(payload).encode("utf-8")
+
+
+def _request_json(body: bytes) -> dict[str, Any]:
+    try:
+        req = json.loads(body) if body else {}
+    except ValueError:
+        return {}
+    return req if isinstance(req, dict) else {}
+
+
+_Reply = Callable[[dict[str, Any], str, bytes], tuple[str, bytes]]
+# Path suffix -> the placeholder's answer, most specific first. Chat says no model is
+# there; autocomplete suggests nothing, so nothing is typed into the editor; embeddings
+# get stand-in vectors, so an index can be built and rebuilt later.
+PLACEHOLDER_ROUTES: tuple[tuple[str, _Reply], ...] = (
+    ("/messages/count_tokens", lambda req, model, body: _as_json({"input_tokens": len(body) // 4})),
+    ("/messages", lambda req, model, body: _anthropic_reply(model, bool(req.get("stream")))),
+    ("/chat/completions", lambda req, model, body: _openai_chat_reply(model, bool(req.get("stream")))),
+    (
+        "/completions",
+        lambda req, model, body: _as_json(
+            {
+                "id": "cmpl-placeholder",
+                "object": "text_completion",
+                "model": model,
+                "choices": [{"index": 0, "text": "", "finish_reason": "stop"}],
+            }
+        ),
+    ),
+    ("/infill", lambda req, model, body: _as_json({"content": "", "stop": True})),
+    ("/completion", lambda req, model, body: _as_json({"content": "", "stop": True})),
+    ("/embeddings", lambda req, model, body: _as_json(_embeddings_reply(req, model))),
+    (
+        "/models",
+        lambda req, model, body: _as_json(
+            {"object": "list", "data": [{"id": model, "object": "model", "owned_by": "offline-ai"}]}
+        ),
+    ),
+    ("/health", lambda req, model, body: _as_json({"status": "ok"})),
+)
+
+
+def placeholder_reply(path: str, body: bytes) -> tuple[int, str, bytes]:
+    """What the placeholder answers `path` with: (status, content type, body)."""
+    req = _request_json(body)
+    model = str(req.get("model") or PLACEHOLDER)
+    route = path.partition("?")[0].rstrip("/")
+    for suffix, reply in PLACEHOLDER_ROUTES:
+        if route.endswith(suffix):
+            return (200, *reply(req, model, body))
+    return (404, *_as_json({"error": f"the placeholder has no {route}"}))
+
+
 class RouterHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     routes: Routes  # set on the subclass `make_handler` builds
@@ -250,6 +411,9 @@ class RouterHandler(BaseHTTPRequestHandler):
         headers = forward_headers(list(self.headers.items()))
         errors = []
         for backend in pool.order():
+            if backend.provider == PLACEHOLDER:
+                self._placeholder(backend, path, body)
+                return
             try:
                 target, sent, data = prepare(backend, path, headers, body, self.env)
             except NoKey as exc:
@@ -269,6 +433,15 @@ class RouterHandler(BaseHTTPRequestHandler):
         self._send_json(
             502, {"error": "no backend answered", "endpoint": endpoint, "tried": errors}
         )
+
+    def _placeholder(self, backend: Backend, path: str, body: bytes) -> None:
+        status, content_type, data = placeholder_reply(path, body)
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("X-Offline-AI-Backend", backend.name)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _stream(self, resp: http.client.HTTPResponse, backend: Backend) -> None:
         self.send_response(resp.status)

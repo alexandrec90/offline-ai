@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from offline_ai import clients, remote, router_deploy, serve
-from offline_ai.manifest import CHAT, Manifest, Role, remote_path
+from offline_ai.manifest import CHAT, PLACEHOLDER, Manifest, Role, remote_path
 
 OK = "ok"
 FAIL = "fail"
@@ -223,7 +223,14 @@ def check_routing(m: Manifest, states: Mapping[str, str], http_call: Http = requ
     """One prompt through the router, whichever chat server ends up answering it."""
     name = f"router {CHAT_PATH}"
     reply = ask(clients.endpoint_url(m, CHAT), CHAT_PATH, CHAT, http_call)
-    if reply.status == 502 and all(states.get(r.name) == NOT_YET for r in m.local_chain(CHAT)):
+    none_installed = all(states.get(r.name) == NOT_YET for r in m.local_chain(CHAT))
+    placeholder = reply.backend in m.providers and m.providers[reply.backend].kind == PLACEHOLDER
+    if placeholder:
+        # The router works and the clients get an answer, but no model gave it.
+        if none_installed:
+            return Result(name, NOT_YET, "only the placeholder answers: no chat model is installed")
+        return Result(name, FAIL, "only the placeholder answered: every chat server is down")
+    if reply.status == 502 and none_installed:
         return Result(name, NOT_YET, "no chat server is installed for it to reach")
     return judge_answer(name, CHAT_PATH, reply)
 
