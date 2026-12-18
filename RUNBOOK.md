@@ -78,8 +78,8 @@ checked by way of alex-pc. Step 5 does not need alex-pc.
 
 ## 4. Is the router running?
 
-The router is what your tools talk to, at `http://127.0.0.1:8090`. It sends each request
-to `main`, or to `fallback` when `main` does not answer.
+The router is what your tools talk to, at `http://127.0.0.1:8090/chat` (and `/autocomplete`,
+`/embed`). It sends each chat request to `main`, or to `fallback` when `main` does not answer.
 
 ```powershell
 python scripts/router.py status

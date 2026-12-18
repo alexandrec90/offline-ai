@@ -1,8 +1,8 @@
 """Put the failover router on each client PC and keep it running at logon.
 
 `router.py` is one stdlib-only file, so a client needs Python and nothing from this
-repo. Per client this copies `router.py` and its `router.json` (backends in
-`fallback_order`) to `<store>\\run`, then registers `offline-ai-router`: a logon task in
+repo. Per client this copies `router.py` and its `router.json` (each endpoint's chain
+from `[endpoints]`) to `<store>\\run`, then registers `offline-ai-router`: a logon task in
 the user's own session that runs it with `pythonw` (no window), with the battery flags
 so a laptop on battery still starts it.
 """
@@ -15,19 +15,40 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from offline_ai import remote
-from offline_ai.manifest import Manifest
+from offline_ai.manifest import CHAT, Manifest
 
 ROUTER_SOURCE = Path(__file__).with_name("router.py")
 TASK = "offline-ai-router"
 
 
-def router_config(manifest: Manifest) -> dict[str, Any]:
-    backends: list[dict[str, str]] = []
-    for name in manifest.fallback_order:
+def backend(manifest: Manifest, name: str) -> dict[str, Any]:
+    """One chain member as the router sees it: a server of ours, or a cloud API."""
+    if name in manifest.roles:
         role = manifest.roles[name]
         ip = manifest.hosts[role.host].tailscale_ip
-        backends.append({"name": name, "url": f"http://{ip}:{role.port}"})
-    return {"listen": "127.0.0.1", "port": manifest.router_port, "backends": backends}
+        return {"name": name, "url": f"http://{ip}:{role.port}", "provider": "local"}
+    p = manifest.providers[name]
+    return {
+        "name": name,
+        "url": p.url,
+        "provider": p.kind,
+        "model": p.model,
+        "key_env": p.key_env,  # the variable's name only: the key stays in the environment
+        "drop_fields": list(p.drop_fields),
+    }
+
+
+def router_config(manifest: Manifest) -> dict[str, Any]:
+    endpoints = {
+        name: [backend(manifest, member) for member in chain]
+        for name, chain in manifest.endpoints.items()
+    }
+    return {
+        "listen": "127.0.0.1",
+        "port": manifest.router_port,
+        "default": CHAT,
+        "endpoints": endpoints,
+    }
 
 
 def run_dir(manifest: Manifest) -> str:

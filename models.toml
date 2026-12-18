@@ -66,16 +66,41 @@ build = "none"                 # client only: serves nothing
 ssh = "alex-pc"
 
 # ---------------------------------------------------------------------------------------
-# Roles: what each server does, on which host, with which model. `fallback_order` is the
-# order clients try chat servers in.
+# Endpoints: what clients call. Each is one stable URL on the client PC's router,
+# http://127.0.0.1:8090/<endpoint>, that never names a model or a server: the router
+# tries the roles (or cloud providers) listed, in order. Swapping the model behind an
+# endpoint changes nothing in any client.
 # ---------------------------------------------------------------------------------------
-[roles]
-fallback_order = ["main", "fallback"]
+[endpoints]
+chat = ["main", "fallback"]          # add a provider at the end, e.g. "claude", to fall to the cloud
+autocomplete = ["autocomplete"]
+embed = ["embed"]
+
+# ---------------------------------------------------------------------------------------
+# Providers: cloud APIs an endpoint may fall to when online and wanted. Local stays the
+# default: a provider is used only when an endpoint lists it AND its key is set in the
+# router's environment (the key itself is never written to any file). Kinds: anthropic,
+# openai, openrouter, openai-compatible (with `url` and `key_env`).
+# ---------------------------------------------------------------------------------------
+[providers.claude]
+kind = "anthropic"
+model = "claude-sonnet-5-5"
+# Claude 4.7 and later reject a temperature below 1 or a non-default top_p; clients
+# tuned for local models send both.
+drop_fields = ["temperature", "top_p", "top_k"]
+
+[providers.openrouter]
+kind = "openrouter"
+model = "qwen/qwen3-coder"
+
+# ---------------------------------------------------------------------------------------
+# Roles: the servers this system runs, each on one host with one model.
+# ---------------------------------------------------------------------------------------
 
 # Server settings, one table per role (offline_ai/serve.py turns them into llama-server
 # flags). Every server listens on its host's Tailscale IP only. `yield_to` stops the
 # server while that program runs and restarts it after; clients fall through to the
-# next role in `fallback_order` meanwhile.
+# next role in their endpoint's chain meanwhile.
 
 [roles.main]
 host = "desktop-ml5f3pj"

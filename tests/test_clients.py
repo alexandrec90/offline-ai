@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 
 import pytest
 from conftest import REPO_ROOT, load_script
@@ -23,48 +24,62 @@ def test_the_committed_clients_folder_matches_models_toml(real):
         assert path.read_text(encoding="utf-8") == text, f"clients/{rel} is stale"
 
 
-def test_claude_code_profile_points_every_model_at_the_router(real):
+def test_claude_code_profile_points_every_model_at_the_chat_endpoint(real):
     env = clients.claude_settings(real)["env"]
-    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8090"
+    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8090/chat"
     models = {k: v for k, v in env.items() if k.endswith("_MODEL")}
-    assert set(models.values()) == {"main"} and len(models) == 5
+    assert set(models.values()) == {"chat"} and len(models) == 5
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
 
 
-def test_chat_context_is_the_smallest_in_the_fallback_chain(real):
+def test_no_client_config_names_a_model_a_server_or_a_host(real):
+    """Swapping the model, or the PC it runs on, must never mean editing a client."""
+    rendered = "\n".join(clients.render(real).values())
+    names = {a.id for a in real.artifacts} | {a.file for a in real.artifacts} | set(real.hosts)
+    ips = {h.tailscale_ip for h in real.hosts.values()}
+    assert not [n for n in names | ips if n in rendered]
+    assert set(re.findall(r"http://([^/\"]+)", rendered)) == {"127.0.0.1:8090"}
+
+
+def test_chat_context_is_the_smallest_local_window_in_the_chat_chain(real):
     assert clients.chat_context(real) == 32768
-    m = manifest.parse(_with_fallback_ctx(real, 4096))
+    m = manifest.parse(_tweaked(lambda d: d["roles"]["fallback"].update(ctx=4096)))
     assert clients.chat_context(m) == 4096
+    m = manifest.parse(_tweaked(lambda d: d["endpoints"].update(chat=["main", "claude"])))
+    assert clients.chat_context(m) == 32768, "a cloud provider never narrows the window"
+    m = manifest.parse(_tweaked(lambda d: d["endpoints"].update(chat=["claude"])))
+    assert clients.chat_context(m) == clients.CLOUD_CONTEXT
 
 
-def _with_fallback_ctx(real, ctx):
+def _tweaked(change):
     import tomllib
 
     data = tomllib.loads((REPO_ROOT / "models.toml").read_text(encoding="utf-8"))
-    data["roles"]["fallback"]["ctx"] = ctx
+    change(data)
     return data
 
 
-def test_opencode_and_aider_use_the_router_and_the_window(real):
+def test_opencode_and_aider_use_the_chat_endpoint_and_the_window(real):
     oc = clients.opencode_config(real)
     provider = oc["provider"]["offline"]
-    assert provider["options"]["baseURL"] == "http://127.0.0.1:8090/v1"
-    assert provider["models"]["main"]["limit"] == {"context": 32768, "output": 8192}
-    assert oc["model"] == "offline/main" and oc["autoupdate"] is False
-    assert clients.aider_conf(real)["openai-api-base"] == "http://127.0.0.1:8090/v1"
-    assert clients.aider_metadata(real)["openai/main"]["max_input_tokens"] == 32768
+    assert provider["options"]["baseURL"] == "http://127.0.0.1:8090/chat/v1"
+    assert provider["models"]["chat"]["limit"] == {"context": 32768, "output": 8192}
+    assert oc["model"] == "offline/chat" and oc["autoupdate"] is False
+    assert clients.aider_conf(real)["openai-api-base"] == "http://127.0.0.1:8090/chat/v1"
+    assert clients.aider_metadata(real)["openai/chat"]["max_input_tokens"] == 32768
 
 
-def test_continue_sends_autocomplete_and_embeddings_straight_to_b9(real):
+def test_continue_reaches_autocomplete_and_embeddings_through_their_endpoints(real):
     models = {mdl["roles"][0]: mdl for mdl in clients.continue_config(real)["models"]}
-    assert models["chat"]["apiBase"] == "http://127.0.0.1:8090/v1"
-    assert models["autocomplete"]["apiBase"] == "http://100.76.121.58:8012"
-    assert models["autocomplete"]["model"] == "qwen2.5-coder-1.5b"
-    assert models["embed"]["apiBase"] == "http://100.76.121.58:8013/v1"
+    assert models["chat"]["apiBase"] == "http://127.0.0.1:8090/chat/v1"
+    assert models["autocomplete"]["apiBase"] == "http://127.0.0.1:8090/autocomplete"
+    assert models["autocomplete"]["model"] == "autocomplete"
+    assert models["embed"]["apiBase"] == "http://127.0.0.1:8090/embed/v1"
+    assert clients.endpoint_url(real, "embed") == "http://127.0.0.1:8090/embed"
     assert clients.role_url(real, "embed") == "http://100.76.121.58:8013"
 
 
-def test_continue_without_b9_roles_has_chat_only(small_manifest):
+def test_continue_without_those_endpoints_has_chat_only(small_manifest):
     assert [mdl["roles"] for mdl in clients.continue_config(small_manifest)["models"]] == [
         ["chat", "edit", "apply"]
     ]

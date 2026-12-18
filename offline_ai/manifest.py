@@ -64,6 +64,30 @@ class Role:
 
 PRIORITIES = {"Idle", "BelowNormal", "Normal", "AboveNormal"}
 
+# A cloud API a chain may fall to when online and wanted: base URL and the environment
+# variable the router reads the key from. Only the variable's *name* is ever written down.
+PROVIDER_PRESETS = {
+    "anthropic": ("https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+    "openai": ("https://api.openai.com", "OPENAI_API_KEY"),
+    "openrouter": ("https://openrouter.ai/api", "OPENROUTER_API_KEY"),
+    "openai-compatible": ("", ""),  # any other: `url` and `key_env` are required
+}
+ENDPOINT_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+RESERVED_ENDPOINTS = {"router", "v1", "health"}  # first path segments the router keeps
+CHAT = "chat"
+
+
+@dataclass(frozen=True)
+class Provider:
+    """A cloud backend: no host, no files, a key from the environment."""
+
+    name: str
+    kind: str  # a PROVIDER_PRESETS key
+    url: str
+    model: str  # the provider's own model name, sent in place of the client's
+    key_env: str
+    drop_fields: tuple[str, ...] = ()  # request fields the provider rejects
+
 
 @dataclass(frozen=True)
 class Artifact:
@@ -92,11 +116,19 @@ class Manifest:
     store_root: str
     pool: str
     hosts: dict[str, Host]
-    roles: dict[str, Role]
-    fallback_order: tuple[str, ...]
+    roles: dict[str, Role]  # servers this system runs, each on one host
+    endpoints: dict[str, tuple[str, ...]]  # what clients call -> roles/providers, in order
     artifacts: tuple[Artifact, ...] = field(default_factory=tuple)
     clients: tuple[str, ...] = ()  # PCs a person codes on: they run the router
     router_port: int = 8090
+    providers: dict[str, Provider] = field(default_factory=dict)
+
+    def chain(self, endpoint: str) -> tuple[str, ...]:
+        return self.endpoints.get(endpoint, ())
+
+    def local_chain(self, endpoint: str) -> list[Role]:
+        """The roles (not cloud providers) behind `endpoint`, in order."""
+        return [self.roles[n] for n in self.chain(endpoint) if n in self.roles]
 
     def artifact(self, artifact_id: str) -> Artifact:
         for art in self.artifacts:
@@ -200,14 +232,57 @@ def _check_llama(m: Manifest) -> None:
             raise ManifestError(f"hosts.{host}: llama.cpp zips of more than one version")
 
 
-def _parse_roles(raw: dict) -> tuple[dict[str, Role], tuple[str, ...]]:
-    order = tuple(raw.get("fallback_order", ()))
-    roles: dict[str, Role] = {}
+def _parse_roles(raw: dict) -> dict[str, Role]:
+    if "fallback_order" in raw:
+        raise ManifestError("roles.fallback_order moved: list the chain as endpoints.chat")
     for name, table in raw.items():
         if not isinstance(table, dict):
-            continue
-        roles[name] = _parse_role(name, table)
-    return roles, order
+            raise ManifestError(f"roles.{name}: expected a table")
+    return {name: _parse_role(name, table) for name, table in raw.items()}
+
+
+def _parse_provider(name: str, raw: dict) -> Provider:
+    where = f"providers.{name}"
+    kind = str(_require(raw, "kind", where))
+    if kind not in PROVIDER_PRESETS:
+        raise ManifestError(f"{where}: kind {kind!r} is not one of {sorted(PROVIDER_PRESETS)}")
+    url, key_env = PROVIDER_PRESETS[kind]
+    url = str(raw.get("url", url)).rstrip("/")
+    key_env = str(raw.get("key_env", key_env))
+    if not url.startswith("https://"):
+        raise ManifestError(f"{where}: url must be https, got {url!r}")
+    if not key_env:
+        raise ManifestError(f"{where}: key_env names no environment variable")
+    return Provider(
+        name=name,
+        kind=kind,
+        url=url,
+        model=str(_require(raw, "model", where)),
+        key_env=key_env,
+        drop_fields=tuple(str(f) for f in raw.get("drop_fields", ())),
+    )
+
+
+def _parse_endpoints(raw: dict) -> dict[str, tuple[str, ...]]:
+    endpoints: dict[str, tuple[str, ...]] = {}
+    for name, chain in raw.items():
+        if not ENDPOINT_RE.match(name) or name in RESERVED_ENDPOINTS:
+            raise ManifestError(f"endpoints.{name}: not a usable URL path segment")
+        if not isinstance(chain, list) or not chain:
+            raise ManifestError(f"endpoints.{name}: needs a non-empty list of roles/providers")
+        endpoints[name] = tuple(str(x) for x in chain)
+    return endpoints
+
+
+def _check_endpoints(m: Manifest) -> None:
+    if both := sorted(set(m.roles) & set(m.providers)):
+        raise ManifestError(f"names used by both a role and a provider: {both}")
+    if CHAT not in m.endpoints:
+        raise ManifestError(f"endpoints.{CHAT}: every client needs it")
+    for name, chain in m.endpoints.items():
+        for member in chain:
+            if member not in m.roles and member not in m.providers:
+                raise ManifestError(f"endpoints.{name}: {member!r} is no role or provider")
 
 
 def _parse_role(name: str, table: dict[str, Any]) -> Role:
@@ -268,9 +343,7 @@ def _cross_check(m: Manifest) -> None:
                 f"roles.{seen_ports[key]}"
             )
         seen_ports[key] = role.name
-    for name in m.fallback_order:
-        if name not in m.roles:
-            raise ManifestError(f"roles.fallback_order: unknown role {name!r}")
+    _check_endpoints(m)
 
 
 def parse(data: dict) -> Manifest:
@@ -279,17 +352,17 @@ def parse(data: dict) -> Manifest:
         raise ManifestError(f"unsupported schema {data.get('schema')!r}; expected 1")
     store = data.get("store", {})
     hosts = {name: _parse_host(name, raw) for name, raw in data.get("hosts", {}).items()}
-    roles, order = _parse_roles(data.get("roles", {}))
     artifacts = tuple(parse_artifact(raw, i) for i, raw in enumerate(data.get("artifact", [])))
     manifest = Manifest(
         store_root=str(_require(store, "root", "store")),
         pool=str(store.get("pool", "")),
         hosts=hosts,
-        roles=roles,
-        fallback_order=order,
+        roles=_parse_roles(data.get("roles", {})),
+        endpoints=_parse_endpoints(data.get("endpoints", {})),
         artifacts=artifacts,
         clients=tuple(str(h) for h in data.get("clients", {}).get("hosts", ())),
         router_port=int(data.get("clients", {}).get("router_port", 8090)),
+        providers={n: _parse_provider(n, raw) for n, raw in data.get("providers", {}).items()},
     )
     unknown = [h for h in manifest.clients if h not in manifest.hosts]
     if unknown:

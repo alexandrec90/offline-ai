@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deploy, check or run the local failover router on the client PCs.
 
-    python scripts/router.py              # plan: the backends, in order, and the clients
+    python scripts/router.py              # plan: each endpoint's chain, and the clients
     python scripts/router.py install      # copy router.py + router.json, register the logon task
     python scripts/router.py status       # ask each client's router which backends are up
 
@@ -34,6 +34,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", action="append", default=[], help="only this client")
     p.add_argument("--manifest", type=Path, default=manifest.MANIFEST_PATH)
     return p
+
+
+def plan_lines(config: dict) -> list[str]:
+    """Each endpoint's URL and its chain, a cloud backend with the variable its key is in."""
+    base = f"http://{config['listen']}:{config['port']}"
+    lines = []
+    for name, chain in config["endpoints"].items():
+        default = "  (also the default)" if name == config.get("default") else ""
+        lines.append(f"  {base}/{name}{default}")
+        for b in chain:
+            where = b["url"] if b["provider"] == "local" else f"{b['url']}  key ${b['key_env']}"
+            lines.append(f"    -> {b['name']:12} {b['provider']:10} {where}")
+    return lines
 
 
 def pick_clients(m: manifest.Manifest, requested: list[str]) -> list[str]:
@@ -111,8 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "plan":
             write_log({"action": "plan", "config": config, "clients": hosts})
             print(f"router on {router_deploy.router_url(m)} for: {', '.join(hosts)}")
-            for b in config["backends"]:
-                print(f"  -> {b['name']:10} {b['url']}")
+            for line in plan_lines(config):
+                print(line)
             print(f"\nplan only. Actions: install, status. See {LOG}")
             return 0
         results = act(m, args.action, hosts, manifest.this_host(m, socket.gethostname()))

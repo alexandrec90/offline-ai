@@ -43,8 +43,8 @@ def manifest_data(**overrides: object) -> dict:
             },
             "far-pc": {"tailscale_ip": "100.1.1.2", "ram_gb": 16, "build": "cpu", "ssh": "far-pc"},
         },
+        "endpoints": {"chat": ["main"]},
         "roles": {
-            "fallback_order": ["main"],
             "main": {"host": "hub-pc", "model": "m1", "port": 8080},
         },
         "artifact": [

@@ -1,7 +1,7 @@
 # Generated from models.toml by scripts/clients.py: edit models.toml, then re-render.
-model: "openai/main"
-weak-model: "openai/main"
-openai-api-base: "http://127.0.0.1:8090/v1"
+model: "openai/chat"
+weak-model: "openai/chat"
+openai-api-base: "http://127.0.0.1:8090/chat/v1"
 openai-api-key: "offline"
 check-update: false
 analytics-disable: true

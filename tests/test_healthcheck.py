@@ -221,6 +221,10 @@ def test_check_routing_fails_on_502_only_when_a_server_is_installed(real):
     assert healthcheck.check_routing(real, one, nobody).state == FAIL
     routed = healthcheck.check_routing(real, one, all_up)
     assert routed.state == OK and "main answered" in routed.detail
+    asked = []
+    healthcheck.check_routing(real, one, lambda u, p, t: asked.append((u, p)) or all_up(u, p, t))
+    assert asked[0][0] == "http://127.0.0.1:8090/chat/v1/chat/completions"
+    assert asked[0][1]["model"] == "chat", "clients name the endpoint, never a model"
 
 
 def test_urls_in_finds_servers_not_schemas():
