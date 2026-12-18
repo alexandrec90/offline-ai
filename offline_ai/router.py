@@ -160,9 +160,7 @@ def _backend(raw: Mapping[str, Any]) -> Backend:
 
 def load_config(path: Path) -> tuple[str, int, Routes]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    pools = {
-        name: Pool([_backend(b) for b in chain]) for name, chain in data["endpoints"].items()
-    }
+    pools = {name: Pool([_backend(b) for b in chain]) for name, chain in data["endpoints"].items()}
     if not pools or not all(p.backends for p in pools.values()):
         raise ValueError(f"{path}: an endpoint with no backends")
     default = str(data.get("default", next(iter(pools))))
@@ -266,7 +264,9 @@ class RouterHandler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
-        self._send_json(502, {"error": "no backend answered", "endpoint": endpoint, "tried": errors})
+        self._send_json(
+            502, {"error": "no backend answered", "endpoint": endpoint, "tried": errors}
+        )
 
     def _stream(self, resp: http.client.HTTPResponse, backend: Backend) -> None:
         self.send_response(resp.status)

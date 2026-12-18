@@ -213,7 +213,9 @@ def test_prepare_and_rewrite_body():
     local = router.Backend("m", "http://h:1")
     assert router.prepare(local, "/v1/x", [("a", "b")], b"{}", {}) == ("/v1/x", [("a", "b")], b"{}")
     openai = router.Backend("o", "https://api.openai.com", "openai", "gpt", "K")
-    path, headers, body = router.prepare(openai, "/v1/chat/completions", [], b'{"model":"chat"}', {"K": "k"})
+    path, headers, body = router.prepare(
+        openai, "/v1/chat/completions", [], b'{"model":"chat"}', {"K": "k"}
+    )
     assert headers == [("Authorization", "Bearer k")] and json.loads(body)["model"] == "gpt"
     with pytest.raises(router.NoKey):
         router.prepare(openai, "/v1/x", [], b"", {})
@@ -281,7 +283,12 @@ def test_load_config_and_main_errors(tmp_path):
     cfg.write_text(json.dumps({"port": 9, "default": "chat", "endpoints": {"chat": chain}}))
     listen, port, routes = router.load_config(cfg)
     backend = routes.pools["chat"].backends[0]
-    assert (listen, port, backend.provider, backend.drop_fields) == ("127.0.0.1", 9, "openai", ("top_k",))
+    assert (listen, port, backend.provider, backend.drop_fields) == (
+        "127.0.0.1",
+        9,
+        "openai",
+        ("top_k",),
+    )
     cfg.write_text(json.dumps({"endpoints": {"chat": []}}))
     with pytest.raises(ValueError, match="no backends"):
         router.load_config(cfg)

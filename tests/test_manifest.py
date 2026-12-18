@@ -134,8 +134,12 @@ def test_a_provider_takes_its_presets_and_joins_a_chain():
     data["endpoints"]["chat"] = ["main", "cloud", "mine"]
     m = manifest.parse(data)
     assert m.providers["cloud"] == manifest.Provider(
-        "cloud", "openrouter", "https://openrouter.ai/api", "qwen/qwen3-coder",
-        "OPENROUTER_API_KEY", ("top_k",),
+        "cloud",
+        "openrouter",
+        "https://openrouter.ai/api",
+        "qwen/qwen3-coder",
+        "OPENROUTER_API_KEY",
+        ("top_k",),
     )
     assert m.providers["mine"].url == "https://llm.example.invalid"
     assert [r.name for r in m.local_chain("chat")] == ["main"]
