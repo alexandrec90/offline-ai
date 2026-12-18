@@ -91,6 +91,23 @@ python scripts/serve.py register            # SYSTEM task per role, firewall to 
 python scripts/serve.py status
 ```
 
+A new model is a config change. `add-model.py` reads only Hub metadata (the commit a
+revision points at, the file's size and LFS sha256, the card's license), never weights,
+and prints the `[[artifact]]` entry plus a fit estimate per host; `logs/add-model.json`
+keeps both. A split GGUF (`-00001-of-0000N`) is refused: `fetch.py` takes one file per
+artifact.
+
+```bash
+python scripts/add-model.py unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF --quant UD-Q4_K_XL
+python scripts/add-model.py <repo> --quant Q4_K_M --host laptop --args="--temp 0.7" --write
+python scripts/add-model.py <repo> --quant Q4_K_M --role fallback --write --queue
+```
+
+`--write` appends the entry to `models.toml` as text, comments kept, as `optional`;
+`--role` also points that role's `model =` line at it, which makes it required. The
+scheduled `fetch.py` then downloads it, and `--queue` adds a `.devkit-queue` task that
+runs `fetch.py --id <id> --go`.
+
 ## Offline supplies
 
 Everything else coding needs once the internet is gone. Each script prints a dry run with
