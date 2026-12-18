@@ -1,0 +1,42 @@
+# Owner's request: adding a model is a config change. `scripts/add-model.py` writes the
+# manifest entry, estimates the fit per host, and queues the download for later.
+when = "merged"
+agent = """
+In this offline-ai checkout, add `scripts/add-model.py` and its logic in `offline_ai/add_model.py`, with tests, in one PR. Read README.md, models.toml, offline_ai/manifest.py, offline_ai/fetch.py and .claude/rules first, and follow them: Python, pure functions behind __main__, tests in the same commit, failure artifact at logs/add-model.json, no test or lint run by the session.
+
+HARD CONSTRAINT: the internet is limited. Never download weights. Only small metadata API calls are allowed: the Hugging Face API for a repo's file list, sizes and LFS sha256, e.g. https://huggingface.co/api/models/<repo>/tree/<revision>?recursive=1 or /api/models/<repo>/revision/<rev>.
+
+The repository is PUBLIC. Write no hostname, Tailscale IP, account name or user path to any committed file. models.toml names PCs by alias only (gpu-desktop, cpu-desktop, laptop, thin-laptop); identity is in the gitignored hosts.local.toml.
+
+Behaviour:
+- Input: a Hugging Face repo id plus a file name or quant (e.g. `unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF --quant UD-Q4_K_XL`), or a full https resolve URL.
+- Resolve the repo to a pinned commit sha and the exact file. Read its size and its sha256 from the LFS metadata. Build an `[[artifact]]` entry in models.toml's existing style:
+  - id, kind = "model", model, quant, file, size, sha256 (with the `# pragma: allowlist secret` comment), and a url pinned to the commit
+  - license, from the repo's card data when present
+  - hosts, from --host
+  - optional = true, unless --role is given
+  - the run settings the model carries since PR #26: ctx, gpu_layers, n_cpu_moe, chat_template, args. ctx comes from --ctx, else 32768 capped at the model's own trained length when the GGUF metadata API gives it; sampling comes from --args.
+- A split GGUF (`-00001-of-0000N`) is refused with a clear message, unless fetch.py learns multi-part files too.
+- Fit estimate per host, from the host's ram_gb and vram_gb in models.toml:
+  - weights plus an approximate KV cache for ctx, compared against VRAM+RAM minus a 2 GB OS margin, and against VRAM alone for GPU hosts
+  - print fits / tight / does-not-fit per host, and mark the hosts the entry should go on
+  - for a MoE model on a GPU host, say that `--fit` (fit_target_mib) places the experts
+- Dry run by default: print the entry and the fit table, and write logs/add-model.json.
+- `--write` appends the entry to models.toml, keeping comments: textual append, not a TOML rewrite. It refuses a duplicate id or file.
+- `--role <name>` additionally points that role's `model =` line at the new id, as a textual edit of that one line.
+- Queueing the download: models.toml is what `scripts/fetch.py` reads, so once written, the existing scheduled fetch picks the file up; a non-optional entry or a role makes it required. Print the exact `python scripts/fetch.py --id <id>` command, and also offer `--queue`, which writes a .devkit-queue/fetch-<id>.toml task (`run = "python scripts/fetch.py --id <id> --go"`, no `on`, no hostname).
+- Network access goes through an injectable opener, so the tests use canned API JSON and make no HTTP calls.
+
+Tests cover:
+- parsing HF tree JSON (LFS sha256 and size)
+- revision pinning
+- quant/file matching: ambiguity and no match
+- split refusal
+- the fit estimate at the edges
+- entry text that `manifest.parse_artifact` accepts
+- the textual append and role edit on a copy of models.toml in tmp_path
+- duplicate refusal
+- the CLI dry run writing logs/add-model.json
+
+Add the script to README.md under "Downloading". Ship with /land.
+"""
