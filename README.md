@@ -283,6 +283,9 @@ that exists is reported as kept, never overwritten. Results: `logs/clients.json`
   is one model, and `/model` changes nothing.
 - 32k context, against the 200k Claude Code is written for. Its system prompt and tool
   definitions take a large share, so auto-compaction comes early and often.
+  Claude Code does not know the model name `chat` and would assume a 1M window, so the
+  profile declares the real one in `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the smallest
+  `ctx` in the chat chain, re-rendered whenever `models.toml` changes it.
 - Tool use is as good as Qwen3-Coder-30B-A3B's, which is far from Claude's: expect
   malformed tool calls and loops on long multi-step tasks. Keep tasks small.
 - No web search or web fetch (no internet anyway), no image input, no extended
