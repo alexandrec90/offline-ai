@@ -52,9 +52,13 @@ def test_chat_context_is_the_smallest_local_window_in_the_chat_chain(real):
 
 
 def _tweaked(change):
+    """models.toml joined with the committed example identity, as `manifest.load` joins
+    it: models.toml alone carries no host addresses, so it never parses on its own."""
     import tomllib
 
-    data = tomllib.loads((REPO_ROOT / "models.toml").read_text(encoding="utf-8"))
+    public = tomllib.loads((REPO_ROOT / "models.toml").read_text(encoding="utf-8"))
+    local = tomllib.loads(manifest.EXAMPLE_PATH.read_text(encoding="utf-8"))
+    data = manifest.merge_identity(public, local, manifest.EXAMPLE_PATH.name)
     change(data)
     return data
 
