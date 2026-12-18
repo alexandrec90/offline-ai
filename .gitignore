@@ -22,6 +22,8 @@ htmlcov/
 # it carries this checkout's ports and credentials.
 .env
 .env.local
+# This PC's hostnames, Tailscale addresses and SSH targets; `hosts.example.toml` IS committed.
+hosts.local.toml
 *.pem
 *.key
 

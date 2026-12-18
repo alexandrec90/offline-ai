@@ -19,51 +19,45 @@ schema = 1
 # ---------------------------------------------------------------------------------------
 [store]
 root = 'C:\offline-ai'
-pool = "http://100.100.229.119:8333/offline-ai"
+# `pool`, the SeaweedFS URL every PC can refill from, is in the local identity file.
 
 # ---------------------------------------------------------------------------------------
-# Hosts. One role per model, one model per machine role: no model is split across PCs.
+# Hosts, by alias and hardware only. This repository is public: each alias's hostname,
+# Tailscale address and SSH target are in `hosts.local.toml` (gitignored; copy
+# `hosts.example.toml`). One role per model: no model is split across PCs.
 # ---------------------------------------------------------------------------------------
-[hosts.desktop-ml5f3pj]
-tailscale_ip = "100.100.229.119"
+[hosts.gpu-desktop]
 cpu = "i5-10400 (6c/12t)"
 threads = 6
 ram_gb = 16
 vram_gb = 8
 gpu = "RTX 3060 Ti"
 build = "cuda"
-ssh = "alexa@100.100.229.119"
 # This PC refuses SSH from itself and its own token is not elevated: admin work here
-# goes out to alex-pc and back, as netlog/elevated.sh does.
-admin_hop = "alex-pc"
+# goes out to the thin laptop and back.
+admin_hop = "thin-laptop"
 
-[hosts.desktop-b9fc8vp]
-tailscale_ip = "100.76.121.58"
+[hosts.cpu-desktop]
 cpu = "i7-6700 (4c/8t)"
 threads = 4
 ram_gb = 16
 vram_gb = 0
 build = "cpu"
-ssh = "desktop-b9fc8vp"
 
-[hosts.desktop-900mt6f]
-tailscale_ip = "100.85.216.78"
+[hosts.laptop]
 cpu = "i5-1145G7 (4c/8t)"
 threads = 4
 ram_gb = 16
 vram_gb = 2                    # T500: too small to matter, so the CPU build
 gpu = "T500"
 build = "cpu"
-ssh = "desktop-900mt6f"
 
-[hosts.alex-pc]
-tailscale_ip = "100.68.215.90"
+[hosts.thin-laptop]
 cpu = "i5-1335U"
 threads = 4
 ram_gb = 8
 vram_gb = 0
 build = "none"                 # client only: serves nothing
-ssh = "alex-pc"
 
 # ---------------------------------------------------------------------------------------
 # Endpoints: what clients call. Each is one stable URL on the client PC's router,
@@ -103,7 +97,7 @@ model = "qwen/qwen3-coder"
 # next role in their endpoint's chain meanwhile.
 
 [roles.main]
-host = "desktop-ml5f3pj"
+host = "gpu-desktop"
 model = "qwen3-coder-30b-a3b"
 port = 8082                    # not 8080: each PC's SeaweedFS volume server listens there
 ctx = 32768
@@ -121,7 +115,7 @@ args = [
 ]
 
 [roles.fallback]
-host = "desktop-900mt6f"
+host = "laptop"
 model = "qwen2.5-coder-7b"
 port = 8081
 # Same window as main: the router may hand either one the same conversation. The q8_0
@@ -135,7 +129,7 @@ args = [
 ]
 
 [roles.autocomplete]
-host = "desktop-b9fc8vp"
+host = "cpu-desktop"
 model = "qwen2.5-coder-1.5b"
 port = 8012
 ctx = 8192
@@ -144,7 +138,7 @@ threads = 4
 args = ["--parallel", "1", "--batch-size", "1024", "--ubatch-size", "1024", "--cache-reuse", "256"]
 
 [roles.embed]
-host = "desktop-b9fc8vp"
+host = "cpu-desktop"
 model = "qwen3-embedding-0.6b"
 port = 8013
 ctx = 8192
@@ -157,7 +151,7 @@ args = ["--embedding", "--pooling", "last", "--batch-size", "8192", "--ubatch-si
 # every tool has one URL and falls from `main` to `fallback` by itself.
 # ---------------------------------------------------------------------------------------
 [clients]
-hosts = ["desktop-ml5f3pj", "alex-pc"]
+hosts = ["gpu-desktop", "thin-laptop"]
 router_port = 8090
 
 # ---------------------------------------------------------------------------------------
@@ -177,7 +171,7 @@ size = 13806312608
 sha256 = "69cd7578d77dffc0b17e34bad9ef998d08ae0e20ccceef21bad4e7eb3d8c553b"  # pragma: allowlist secret
 url = "https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/resolve/b17cb02dd882d5b6ab62fc777ad2995f19668350/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf"
 license = "apache-2.0"
-hosts = ["desktop-ml5f3pj"]
+hosts = ["gpu-desktop"]
 
 [[artifact]]
 id = "gpt-oss-20b"
@@ -189,7 +183,7 @@ size = 12109566624
 sha256 = "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901"  # pragma: allowlist secret
 url = "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf"
 license = "apache-2.0"
-hosts = ["desktop-ml5f3pj"]
+hosts = ["gpu-desktop"]
 optional = true
 
 [[artifact]]
@@ -202,7 +196,7 @@ size = 15359196128
 sha256 = "212ccdf37d416167ce8dcd7e3a59bcd45b30ac7531822a1e7bb79bfbacb2d1aa"  # pragma: allowlist secret
 url = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/Qwen3.6-35B-A3B-UD-Q3_K_S.gguf"
 license = "apache-2.0"
-hosts = ["desktop-ml5f3pj"]
+hosts = ["gpu-desktop"]
 optional = true
 
 # --- fallback: dense 7B on the laptop's CPU ---------------------------------------------
@@ -216,9 +210,9 @@ size = 4683074336
 sha256 = "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6"  # pragma: allowlist secret
 url = "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/1f629da0c8bed16b9e50cee91c70693650e66c35/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf"
 license = "apache-2.0"
-hosts = ["desktop-900mt6f"]
+hosts = ["laptop"]
 
-# --- autocomplete (FIM) and embeddings: small, CPU-only on b9fc8vp ----------------------
+# --- autocomplete (FIM) and embeddings: small, CPU-only on the CPU desktop ----------------
 [[artifact]]
 id = "qwen2.5-coder-1.5b"
 kind = "model"
@@ -229,7 +223,7 @@ size = 1646573056
 sha256 = "29871c94d15727a6e243f79a37113d4ae625a6215b5e800bf41a23af2da32832"  # pragma: allowlist secret
 url = "https://huggingface.co/ggml-org/Qwen2.5-Coder-1.5B-Q8_0-GGUF/resolve/8be1b8a895a84beea772817caaa71eba6b6e0d07/qwen2.5-coder-1.5b-q8_0.gguf"
 license = "apache-2.0"
-hosts = ["desktop-b9fc8vp"]
+hosts = ["cpu-desktop"]
 
 [[artifact]]
 id = "qwen2.5-coder-3b"
@@ -241,7 +235,7 @@ size = 3285476160
 sha256 = "a522a906e299ed34db738b9626b2cd0da9e446c14674468a22fc2eae3dbd344d"  # pragma: allowlist secret
 url = "https://huggingface.co/ggml-org/Qwen2.5-Coder-3B-Q8_0-GGUF/resolve/9c1de162ae417c9c3aacde97c729c4128de047d8/qwen2.5-coder-3b-q8_0.gguf"
 license = "qwen-research"
-hosts = ["desktop-b9fc8vp"]
+hosts = ["cpu-desktop"]
 optional = true
 
 [[artifact]]
@@ -254,11 +248,11 @@ size = 639150592
 sha256 = "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"  # pragma: allowlist secret
 url = "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf"
 license = "apache-2.0"
-hosts = ["desktop-b9fc8vp"]
+hosts = ["cpu-desktop"]
 
 # --- llama.cpp, pinned build b13269 (2026-12-14) ----------------------------------------
 # CUDA 13.5 rather than 12.4: the 3060 Ti's driver (621.40) supports it and the pair is
-# 126 MB smaller. The CPU zip goes everywhere, ML5F3PJ included, as a no-GPU fallback.
+# 126 MB smaller. The CPU zip goes everywhere, the GPU desktop included, as a no-GPU fallback.
 [[artifact]]
 id = "llama-cpp-cuda"
 kind = "llama-cpp"
@@ -269,7 +263,7 @@ size = 249168114
 sha256 = "7a5ccd3a7567f2d49ba5d9bc312e6a170e07185bf3ca5afd9001f863e8471772"  # pragma: allowlist secret
 url = "https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-bin-win-cuda-13.5-x64.zip"
 license = "mit"
-hosts = ["desktop-ml5f3pj"]
+hosts = ["gpu-desktop"]
 
 [[artifact]]
 id = "llama-cpp-cudart"
@@ -281,7 +275,7 @@ size = 426314199
 sha256 = "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"  # pragma: allowlist secret
 url = "https://github.com/ggml-org/llama.cpp/releases/download/b13269/cudart-llama-bin-win-cuda-13.5-x64.zip"
 license = "nvidia-cuda-eula"
-hosts = ["desktop-ml5f3pj"]
+hosts = ["gpu-desktop"]
 
 [[artifact]]
 id = "llama-cpp-cpu"
@@ -293,4 +287,4 @@ size = 27236400
 sha256 = "a3e2427a5b3ad338328836e5a1567b3b93a0ac03a80551a3dc129255c45e5a8a"  # pragma: allowlist secret
 url = "https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-bin-win-cpu-x64.zip"
 license = "mit"
-hosts = ["desktop-ml5f3pj", "desktop-b9fc8vp", "desktop-900mt6f", "alex-pc"]
+hosts = ["gpu-desktop", "cpu-desktop", "laptop", "thin-laptop"]

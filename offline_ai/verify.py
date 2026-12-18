@@ -2,7 +2,7 @@
 
 This PC is checked directly (with the hash cache). Another PC is checked over the SSH
 mesh with a PowerShell script (`offline_ai.remote`), so it needs no Python and no
-checkout of this repo: `b9fc8vp`'s `python` is the Microsoft Store stub, for one.
+checkout of this repo: the CPU desktop's `python` is the Microsoft Store stub, for one.
 """
 
 from __future__ import annotations

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import copy
+import os
+import subprocess
+import tomllib
 from pathlib import Path, PureWindowsPath
 
 import pytest
-from conftest import manifest_data
+from conftest import REPO_ROOT, manifest_data
 
 from offline_ai import manifest
 from offline_ai.manifest import ManifestError
@@ -14,16 +17,127 @@ from offline_ai.manifest import ManifestError
 
 def test_the_committed_models_toml_is_valid():
     m = manifest.load()
-    assert m.roles["main"].host == "desktop-ml5f3pj"
+    assert m.roles["main"].host == "gpu-desktop"
     assert m.chain("chat") == ("main", "fallback")
     assert [r.name for r in m.local_chain("autocomplete")] == ["autocomplete"]
     assert m.providers["claude"].url == "https://api.anthropic.com"
     assert m.providers["claude"].key_env == "ANTHROPIC_API_KEY"
     assert "claude" not in m.chain("chat"), "local is the default: a cloud provider is opt-in"
-    assert {r.name for r in m.roles_on("desktop-b9fc8vp")} == {"autocomplete", "embed"}
-    assert not m.roles_on("alex-pc"), "alex-pc is client only"
-    assert m.hosts["desktop-ml5f3pj"].admin_hop == "alex-pc"
-    assert m.hosts["desktop-b9fc8vp"].admin_hop == ""
+    assert {r.name for r in m.roles_on("cpu-desktop")} == {"autocomplete", "embed"}
+    assert not m.roles_on("thin-laptop"), "the thin laptop is client only"
+    assert m.hosts["gpu-desktop"].admin_hop == "thin-laptop"
+    assert m.hosts["cpu-desktop"].admin_hop == ""
+    assert m.identity == str(manifest.EXAMPLE_PATH), "conftest pins the example identity"
+    assert m.hosts["gpu-desktop"].ssh_target == "me@100.64.0.1"
+
+
+def test_the_public_files_name_no_pc_address_or_account():
+    """The repository is public: who each alias is lives in the gitignored identity file."""
+    raw = tomllib.loads(manifest.MANIFEST_PATH.read_text(encoding="utf-8"))
+    leaked = {a: sorted(set(h) & manifest.IDENTITY_KEYS) for a, h in raw["hosts"].items()}
+    assert not any(leaked.values()), leaked
+    assert "pool" not in raw["store"]
+    local_path = manifest.real_identity()
+    local = {} if local_path == manifest.EXAMPLE_PATH else tomllib.loads(
+        local_path.read_text(encoding="utf-8")
+    )
+    secrets = {str(v) for h in local.get("hosts", {}).values() for v in h.values()}
+    secrets |= {str(v) for v in local.get("store", {}).values()}
+    user = Path.home().name
+    secrets |= {f"users\\{user}\\", f"users/{user}/"}  # the account, as a path segment
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"],  # noqa: S607 - git from PATH, as every CI job runs it
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout.decode().split("\0")
+    for rel in filter(None, tracked):
+        path = REPO_ROOT / rel
+        if rel.startswith("scripts/hooks/") or not path.is_file() or path.suffix in {".png", ".ico"}:
+            continue  # the vendored harness is devkit's, gated against drift there
+        text = path.read_text(encoding="utf-8", errors="replace").lower()
+        found = [s for s in secrets if len(s) > 3 and s.lower() in text]
+        assert not found, f"{rel} names {found}"
+
+
+def test_the_example_identity_covers_every_host_and_reaches_nothing_real():
+    example = tomllib.loads(manifest.EXAMPLE_PATH.read_text(encoding="utf-8"))
+    assert set(example["hosts"]) == set(manifest.load().hosts)
+    for alias, ident in example["hosts"].items():
+        assert ident["tailscale_ip"].startswith("100.64.0."), alias
+
+
+def test_identity_path_lookup_order(tmp_path):
+    env_file = tmp_path / "mine.toml"
+    assert manifest.identity_path({"OFFLINE_AI_HOSTS": str(env_file)}) == env_file
+    store = tmp_path / "store"
+    store.mkdir()
+    found = manifest.identity_path({"OFFLINE_AI_HOME": str(store)})
+    assert found in {REPO_ROOT / "hosts.local.toml", manifest.EXAMPLE_PATH}
+    if found == manifest.EXAMPLE_PATH:
+        (store / "hosts.local.toml").write_text("", encoding="utf-8")
+        assert manifest.identity_path({"OFFLINE_AI_HOME": str(store)}) == store / "hosts.local.toml"
+    assert manifest.real_identity() == manifest.identity_path(
+        {k: v for k, v in os.environ.items() if k != "OFFLINE_AI_HOSTS"}
+    )
+
+
+def test_merge_identity_lays_the_local_file_over_models_toml():
+    public = {
+        "store": {"root": "C:/s"},
+        "hosts": {"a": {"ram_gb": 8, "build": "cpu"}},
+        "endpoints": {"chat": ["x"], "embed": ["e"]},
+    }
+    local = {
+        "store": {"pool": "http://p"},
+        "hosts": {"a": {"tailscale_ip": "100.64.0.9", "hostname": "A-PC"}},
+        "endpoints": {"chat": ["x", "cloud"]},
+        "providers": {"cloud": {"kind": "openai", "model": "m"}},
+    }
+    merged = manifest.merge_identity(public, local, "here.toml")
+    assert merged["store"] == {"root": "C:/s", "pool": "http://p"}
+    assert merged["hosts"]["a"] == {"ram_gb": 8, "build": "cpu", "tailscale_ip": "100.64.0.9", "hostname": "A-PC"}
+    assert merged["endpoints"] == {"chat": ["x", "cloud"], "embed": ["e"]}
+    assert "tailscale_ip" not in public["hosts"]["a"], "the public data is not modified"
+
+
+@pytest.mark.parametrize(
+    ("local", "message"),
+    [
+        ({"secrets": {}}, r"unknown table\(s\) \['secrets'\]"),
+        ({"hosts": {"ghost": {"tailscale_ip": "1"}}}, "hosts.ghost is no host"),
+        ({"hosts": {"a": "1.2.3.4"}}, "expected a table"),
+        ({"hosts": {"a": {"tailscale_ip": "1", "ram_gb": 64}}}, r"not \['ram_gb'\]"),
+        ({}, r"no tailscale_ip for \['a'\]"),
+    ],
+)
+def test_merge_identity_refuses(local, message):
+    public = {"hosts": {"a": {"ram_gb": 8}}}
+    with pytest.raises(ManifestError, match=message):
+        manifest.merge_identity(public, local, "here.toml")
+
+
+def test_load_joins_models_toml_with_a_given_identity(tmp_path):
+    ident = tmp_path / "ident.toml"
+    text = manifest.EXAMPLE_PATH.read_text(encoding="utf-8").replace("100.64.0.3", "100.64.9.9")
+    ident.write_text(text, encoding="utf-8")
+    m = manifest.load(identity=ident)
+    assert m.hosts["laptop"].tailscale_ip == "100.64.9.9" and m.identity == str(ident)
+
+
+def test_hosts_resolve_ssh_and_hostnames(small_manifest):
+    data = manifest_data()
+    data["hosts"]["far-pc"]["hostname"] = "FAR-PC-7"
+    data["hosts"]["hub-pc"]["admin_hop"] = "far-pc"
+    m = manifest.parse(data)
+    assert manifest.this_host(m, "far-pc-7") == "far-pc"
+    assert manifest.this_host(m, "far-pc") is None, "a hostname, once known, is the match"
+    assert m.hosts["far-pc"].ssh_target == "far-pc"
+    assert manifest.Host("a", "1", 1, 1, 0, "cpu", "", hostname="H").ssh_target == "H"
+    assert manifest.Host("a", "1", 1, 1, 0, "cpu", "").ssh_target == "a"
+    data["hosts"]["hub-pc"]["admin_hop"] = "ghost"
+    with pytest.raises(ManifestError, match="admin_hop 'ghost' is no host"):
+        manifest.parse(data)
 
 
 def test_no_server_takes_a_port_seaweedfs_holds():

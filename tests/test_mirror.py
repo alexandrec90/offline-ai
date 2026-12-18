@@ -15,7 +15,7 @@ from offline_ai.manifest import Artifact
 
 SUPPLIES = """
 schema = 1
-hub = "desktop-ml5f3pj"
+hub = "gpu-desktop"
 [projects]
 root = 'unused'
 [pip]
@@ -212,7 +212,7 @@ def test_a_dry_run_during_a_game_stays_off_the_network(env, monkeypatch, capsys)
 def test_errors_are_logged_and_exit_2(env):
     code, log = run("pip", env, "--projects", str(env / "nowhere"))
     assert code == 2 and "does not exist" in log["error"]
-    bad = (env / "supplies.toml").read_text(encoding="utf-8").replace("desktop-ml5f3pj", "who")
+    bad = (env / "supplies.toml").read_text(encoding="utf-8").replace("gpu-desktop", "who")
     (env / "supplies.toml").write_text(bad, encoding="utf-8")
     code, log = run("docs", env)
     assert code == 2 and "hub 'who'" in log["error"]

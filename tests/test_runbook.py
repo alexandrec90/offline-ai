@@ -40,18 +40,19 @@ def test_the_steps_are_all_there_in_order():
     assert places == sorted(places)
 
 
-def test_every_address_is_one_models_toml_gives():
+def test_it_names_no_pcs_address_only_this_pcs_own_ports():
+    """Public: a PC's Tailscale address is in hosts.local.toml, which the text points to."""
     m = manifest.load()
-    known = {clients.role_url(m, r) for r in m.roles} | {router_deploy.router_url(m)}
-    used = set(re.findall(r"http://100\.[\d.]+:\d+", TEXT))
-    assert used and used <= known
+    assert not re.findall(r"\b100\.\d+\.\d+\.\d+\b", TEXT)
+    assert "hosts.local.toml" in TEXT
     assert router_deploy.router_url(m) in TEXT
     assert f"http://127.0.0.1:{m.roles['main'].port}" in TEXT
 
 
 def test_every_host_task_and_file_it_names_exists():
     m = manifest.load()
-    assert set(re.findall(r"\bdesktop-\w+", TEXT)) <= set(m.hosts)
+    table = set(re.findall(r"^\| ([a-z][a-z-]+)(?: \(this one\))? \|", TEXT, re.MULTILINE))
+    assert table == set(m.hosts), "the PC table names every alias, and nothing else"
     assert router_deploy.TASK in TEXT
     assert "claude --settings " + clients.store_dir(m) + r"\claude-code\settings.json" in TEXT
     files = {a.file for a in supplies.load().artifacts}

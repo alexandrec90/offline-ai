@@ -76,7 +76,7 @@ def test_continue_reaches_autocomplete_and_embeddings_through_their_endpoints(re
     assert models["autocomplete"]["model"] == "autocomplete"
     assert models["embed"]["apiBase"] == "http://127.0.0.1:8090/embed/v1"
     assert clients.endpoint_url(real, "embed") == "http://127.0.0.1:8090/embed"
-    assert clients.role_url(real, "embed") == "http://100.76.121.58:8013"
+    assert clients.role_url(real, "embed") == "http://100.64.0.2:8013"
 
 
 def test_continue_without_those_endpoints_has_chat_only(small_manifest):
@@ -208,10 +208,10 @@ class FakeClient:
 
 def test_install_on_another_pc_copies_every_file_then_places(cli, real):
     fake = FakeClient()
-    out = cli.install_one(real, "alex-pc", "desktop-ml5f3pj", clients.render(real), fake)
+    out = cli.install_one(real, "thin-laptop", "gpu-desktop", clients.render(real), fake)
     assert out["placed"] == ["a"]
     scps = [c[-1] for c in fake.calls if c[0] == "scp"]
-    assert "alex-pc:C:/offline-ai/clients/claude-code/settings.json" in scps and len(scps) == 5
+    assert "thin-laptop:C:/offline-ai/clients/claude-code/settings.json" in scps and len(scps) == 5
     place = base64.b64decode(fake.calls[-1][-1].rsplit(" ", 1)[1]).decode("utf-16-le")
     assert "$env:USERPROFILE" in place
 
@@ -219,26 +219,26 @@ def test_install_on_another_pc_copies_every_file_then_places(cli, real):
 def test_install_here_writes_the_store_and_places_locally(cli, real, tmp_path, monkeypatch):
     monkeypatch.setattr(clients, "store_dir", lambda m: str(tmp_path / "store"))
     monkeypatch.setattr(cli.Path, "home", classmethod(lambda cls: tmp_path / "home"))
-    out = cli.install_one(real, "desktop-ml5f3pj", "desktop-ml5f3pj", clients.render(real))
+    out = cli.install_one(real, "gpu-desktop", "gpu-desktop", clients.render(real))
     assert (tmp_path / "store" / "claude-code" / "settings.json").exists()
     assert len(out["placed"]) == 4 and out["kept"] == []
 
 
 def test_install_all_reports_failures_and_unknown_clients(cli, real, monkeypatch):
     def boom(m, host, here, rendered):
-        raise remote.RemoteError("ssh alex-pc exit 255")
+        raise remote.RemoteError("ssh thin-laptop exit 255")
 
     monkeypatch.setattr(cli, "install_one", boom)
-    results = cli.install_all(real, ["alex-pc"], {})
+    results = cli.install_all(real, ["thin-laptop"], {})
     assert cli.failed(results) == results
     with pytest.raises(manifest.ManifestError, match="not a client"):
-        cli.install_all(real, ["desktop-b9fc8vp"], {})
+        cli.install_all(real, ["cpu-desktop"], {})
     assert cli.failed([{"host": "h", "result": {"placed": []}}]) == []
 
 
 def test_main_install_and_error_paths(cli, monkeypatch):
     monkeypatch.setattr(
-        cli, "install_all", lambda m, hosts, r: [{"host": "alex-pc", "result": {"error": "x"}}]
+        cli, "install_all", lambda m, hosts, r: [{"host": "thin-laptop", "result": {"error": "x"}}]
     )
     assert cli.main(["install"]) == 1
     assert json.loads(cli.LOG.read_text(encoding="utf-8"))["ok"] is False

@@ -12,10 +12,18 @@ window, and pauses while D2R runs.
 
 | PC | Hardware | Role | Model |
 | --- | --- | --- | --- |
-| desktop-ml5f3pj | i5-10400, 16 GB, RTX 3060 Ti 8 GB | `main` chat/agent server, download hub | Qwen3-Coder-30B-A3B UD-Q3_K_XL (13.8 GB), MoE experts on CPU |
-| desktop-900mt6f | i5-1145G7, 16 GB, T500 2 GB | `fallback` chat server | Qwen2.5-Coder-7B-Instruct Q4_K_M (4.7 GB), CPU |
-| desktop-b9fc8vp | i7-6700, 16 GB, no GPU | `autocomplete` + `embed` | Qwen2.5-Coder-1.5B Q8_0 (FIM), Qwen3-Embedding-0.6B Q8_0 |
-| alex-pc | i5-1335U, 8 GB | client only | none |
+| gpu-desktop | i5-10400, 16 GB, RTX 3060 Ti 8 GB | `main` chat/agent server, download hub | Qwen3-Coder-30B-A3B UD-Q3_K_XL (13.8 GB), MoE experts on CPU |
+| laptop | i5-1145G7, 16 GB, T500 2 GB | `fallback` chat server | Qwen2.5-Coder-7B-Instruct Q4_K_M (4.7 GB), CPU |
+| cpu-desktop | i7-6700, 16 GB, no GPU | `autocomplete` + `embed` | Qwen2.5-Coder-1.5B Q8_0 (FIM), Qwen3-Embedding-0.6B Q8_0 |
+| thin-laptop | i5-1335U, 8 GB | client only | none |
+
+**The repository is public, so PCs are named by alias.** Who each alias is (its Windows
+hostname, Tailscale address and SSH target), the storage pool's URL, and any chain this
+PC opts into live in `hosts.local.toml`, which git ignores. Copy `hosts.example.toml`
+and fill it in. Tests and CI use the example, whose addresses reach nothing. The loader
+looks at `$OFFLINE_AI_HOSTS`, then `hosts.local.toml` here, then
+`C:\offline-ai\hosts.local.toml` (shared by every checkout on that PC), then the example.
+Never put an API key in it: the router reads keys from the environment.
 
 No model is split across machines. Chat clients get `main`, then `fallback`
 (`[endpoints] chat`). Optional alternates for `main` are in the manifest too, but
@@ -66,7 +74,7 @@ Planned: copying the hub store to the SeaweedFS pool as a second source.
 
 Each PC keeps its large files in `C:\offline-ai` (`OFFLINE_AI_HOME` overrides it):
 `models\` for GGUF, `cache\` for zips and installers, and `.verified.json`, the hash
-cache. ML5F3PJ is the hub: `fetch.py` downloads there what *any* host needs, and the
+cache. The GPU desktop is the hub: `fetch.py` downloads there what *any* host needs, and the
 other PCs are filled from it over the LAN.
 
 ## Downloading (later, on purpose)
@@ -100,7 +108,7 @@ been fetched yet. Sizes as planned on 2026-12-15:
 
 - **What to fetch** is in `supplies.toml` for docs and installers, pinned like
   `models.toml`. The pip and npm sets are read from the lockfiles under
-  `C:\Users\alexa\vs-code` at each run. A dry run asks the registries for metadata only
+  `~\vs-code` at each run. A dry run asks the registries for metadata only
   (a few MB the first time, then cached in `logs/mirror-lookup.json`); `--offline`, or a
   running game, plans from the cache.
 - **The plan names its gaps**: a package with no wheel for one of the Pythons, one that
@@ -131,15 +139,17 @@ mirror, docs and installers live on the hub only.
 
 ## Servers
 
-| Role | URL | Notes |
+Each listens on its host's Tailscale address only (`python scripts/serve.py` prints each URL):
+
+| Role | Host:port | Notes |
 | --- | --- | --- |
-| main | http://100.100.229.119:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
-| fallback | http://100.85.216.78:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
-| autocomplete | http://100.76.121.58:8012 | FIM, `/infill` |
-| embed | http://100.76.121.58:8013 | `/v1/embeddings` |
+| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
+| fallback | laptop:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
+| autocomplete | cpu-desktop:8012 | FIM, `/infill` |
+| embed | cpu-desktop:8013 | `/v1/embeddings` |
 
 **Clients use one URL per endpoint, never a server's**: the failover router on each
-client PC (ML5F3PJ, alex-pc; `[clients]` in `models.toml`) serves
+client PC (gpu-desktop, thin-laptop; `[clients]` in `models.toml`) serves
 
 | Endpoint | URL | Chain (`[endpoints]`) |
 | --- | --- | --- |
@@ -197,7 +207,7 @@ that exists is reported as kept, never overwritten. Results: `logs/clients.json`
   malformed tool calls and loops on long multi-step tasks. Keep tasks small.
 - No web search or web fetch (no internet anyway), no image input, no extended
   thinking, no prompt caching across requests beyond llama-server's own slot reuse.
-- Speed: about 15-25 tokens/s on ML5F3PJ, single digits on the 900mt6f fallback, and a
+- Speed: about 15-25 tokens/s on the GPU desktop, single digits on the laptop's fallback, and a
   long first wait while a large prompt is processed.
 - Plain `claude` is untouched and still talks to Anthropic when the internet is up.
 

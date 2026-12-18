@@ -5,7 +5,7 @@ so a host needs no Python. Per role it installs:
 
 - a **launcher** (`<store>\\run\\<role>.ps1`) that waits for the host's Tailscale IP,
   starts `llama-server` bound to that IP alone, stops it while a `yield_to` program
-  runs (D2R on ML5F3PJ), restarts it after a crash with a back-off, and keeps the
+  runs (a game on the GPU desktop), restarts it after a crash with a back-off, and keeps the
   last two stderr logs under `<store>\\logs`;
 - a **SYSTEM scheduled task** `offline-ai-<role>` that starts the launcher at boot,
   survives a laptop on battery, and has no time limit;

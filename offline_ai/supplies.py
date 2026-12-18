@@ -78,7 +78,8 @@ def parse(data: dict) -> Supplies:
         raise ManifestError("pip.pythons is empty")
     return Supplies(
         hub=hub,
-        projects=Path(str(_table(data, "projects").get("root", ""))),
+        # `~` keeps the user's name out of the committed file.
+        projects=Path(str(_table(data, "projects").get("root", ""))).expanduser(),
         python_minors=minors,
         wheel_platform=str(pip.get("platform", "win_amd64")),
         pip_extra=tuple(str(x) for x in pip.get("extra", ())),

@@ -24,7 +24,7 @@ def _decode(argv: list[str]) -> str:
 def test_main_binds_tailscale_and_lets_fit_place_layers(real):
     args = serve.server_args(real, real.roles["main"])
     joined = " ".join(args)
-    assert "--host 100.100.229.119 --port 8082" in joined
+    assert "--host 100.64.0.1 --port 8082" in joined
     assert "--fit-target 1536" in joined and "--n-gpu-layers" not in joined
     assert "--ctx-size 32768" in joined and "--threads 6" in joined
     assert args[args.index("--model") + 1] == (
@@ -37,18 +37,18 @@ def test_cpu_roles_keep_layers_off_any_gpu_and_inherit_host_threads(real):
     assert fb[fb.index("--n-gpu-layers") + 1] == "0"
     emb = replace(real.roles["embed"], threads=0)
     e = serve.server_args(real, emb)
-    assert e[e.index("--threads") + 1] == str(real.hosts["desktop-b9fc8vp"].threads)
+    assert e[e.index("--threads") + 1] == str(real.hosts["cpu-desktop"].threads)
     assert "--embedding" in e
 
 
 def test_install_dir_is_versioned_per_build(real):
-    assert serve.install_dir(real, "desktop-ml5f3pj") == r"C:\offline-ai\llama.cpp\b13269-cuda"
-    assert serve.install_dir(real, "desktop-b9fc8vp").endswith("b13269-cpu")
-    assert serve.server_exe(real, "desktop-900mt6f").endswith(r"b13269-cpu\llama-server.exe")
+    assert serve.install_dir(real, "gpu-desktop") == r"C:\offline-ai\llama.cpp\b13269-cuda"
+    assert serve.install_dir(real, "cpu-desktop").endswith("b13269-cpu")
+    assert serve.server_exe(real, "laptop").endswith(r"b13269-cpu\llama-server.exe")
 
 
 def test_every_script_fits_one_command_line_even_through_the_hop(real):
-    here = "desktop-ml5f3pj"
+    here = "gpu-desktop"
     for role in real.roles.values():
         rt = remote.route(real, role.host, here)
         for script in (serve.register_script(real, role), serve.control_script(role, "status")):
@@ -67,7 +67,7 @@ def test_command_line_quotes_spaces_and_refuses_double_quotes():
 def test_launcher_yields_to_d2r_and_waits_for_the_ip(real):
     text = serve.launcher_script(real, real.roles["main"])
     assert "$yield = @('D2R')" in text
-    assert "$ip = '100.100.229.119'" in text and "Get-NetIPAddress" in text
+    assert "$ip = '100.64.0.1'" in text and "Get-NetIPAddress" in text
     assert "$priority = 'BelowNormal'" in text
     assert r"C:\offline-ai\llama.cpp\b13269-cuda\llama-server.exe" in text
     assert "{" in text and "{{" not in text  # format() escapes resolved
@@ -100,7 +100,7 @@ def test_register_script_refuses_a_template_that_would_close_the_here_string(rea
 
 
 def test_install_script_is_idempotent_and_names_the_zips(real):
-    script = serve.install_script(real, "desktop-ml5f3pj")
+    script = serve.install_script(real, "gpu-desktop")
     assert r"C:\offline-ai\cache\llama-b13269-bin-win-cuda-13.5-x64.zip" in script
     assert r"C:\offline-ai\cache\cudart-llama-bin-win-cuda-13.5-x64.zip" in script
     assert ".installed" in script and "changed=$false" in script
@@ -184,7 +184,7 @@ def test_build_parser_defaults_to_plan_and_knows_every_action(cli):
 
 
 def test_pick_roles(cli, real):
-    assert {r.name for r in cli.pick_roles(real, [], ["desktop-b9fc8vp"])} == {
+    assert {r.name for r in cli.pick_roles(real, [], ["cpu-desktop"])} == {
         "autocomplete",
         "embed",
     }
@@ -195,7 +195,7 @@ def test_pick_roles(cli, real):
 
 def test_plan_rows(cli, real):
     rows = cli.plan_rows(real, [real.roles["fallback"]])
-    assert rows[0]["url"] == "http://100.85.216.78:8081"
+    assert rows[0]["url"] == "http://100.64.0.3:8081"
     assert rows[0]["command"].startswith(
         r"C:\offline-ai\llama.cpp\b13269-cpu\llama-server.exe --model"
     )
@@ -209,26 +209,26 @@ def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real
         return 0, remote.MARKER + json.dumps({"changed": True})
 
     roles = cli.pick_roles(real, [], [])
-    results = cli.act(real, "install", roles, "desktop-ml5f3pj", runner)
+    results = cli.act(real, "install", roles, "gpu-desktop", runner)
     assert sorted(r["target"] for r in results) == [
-        "desktop-900mt6f",
-        "desktop-b9fc8vp",
-        "desktop-ml5f3pj",
+        "cpu-desktop",
+        "gpu-desktop",
+        "laptop",
     ]
-    hub_call = next(a for a, _ in calls if "alexa@100.100.229.119" in a[-1])
-    assert hub_call[len(remote.SSH_OPTS) + 1] == "alex-pc"
+    hub_call = next(a for a, _ in calls if "me@100.64.0.1" in a[-1])
+    assert hub_call[len(remote.SSH_OPTS) + 1] == "thin-laptop"
     assert all(t == cli.TIMEOUTS["install"] for _, t in calls)
     assert cli.failed(results) == []
 
 
 def test_act_collects_errors_without_stopping(cli, real):
     def runner(argv, timeout):
-        script = _decode(argv) if "alexa@" not in argv[-1] else ""
+        script = _decode(argv) if "me@" not in argv[-1] else ""
         if "offline-ai-embed" in script:
             return 255, "ssh: connect timed out"
         return 0, remote.MARKER + json.dumps({"task": True, "state": "Running", "listening": True})
 
-    results = cli.act(real, "status", list(real.roles.values()), "desktop-ml5f3pj", runner)
+    results = cli.act(real, "status", list(real.roles.values()), "gpu-desktop", runner)
     assert len(results) == 4
     assert [r["target"] for r in cli.failed(results)] == ["embed"]
     assert cli.failed([{"target": "x", "host": "h", "result": [1]}])
@@ -243,7 +243,7 @@ def test_main_plan_and_errors(cli, capsys, monkeypatch):
 
 
 def test_main_action_reports_failures(cli, monkeypatch):
-    monkeypatch.setattr(cli.socket, "gethostname", lambda: "desktop-ml5f3pj")
+    monkeypatch.setattr(cli.socket, "gethostname", lambda: "GPU-DESKTOP")
     monkeypatch.setattr(
         cli,
         "act",

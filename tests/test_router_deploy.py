@@ -20,8 +20,8 @@ def test_router_config_has_each_endpoints_chain_in_order(real):
     cfg = router_deploy.router_config(real)
     assert cfg["listen"] == "127.0.0.1" and cfg["port"] == 8090 and cfg["default"] == "chat"
     assert cfg["endpoints"]["chat"] == [
-        {"name": "main", "url": "http://100.100.229.119:8082", "provider": "local"},
-        {"name": "fallback", "url": "http://100.85.216.78:8081", "provider": "local"},
+        {"name": "main", "url": "http://100.64.0.1:8082", "provider": "local"},
+        {"name": "fallback", "url": "http://100.64.0.3:8081", "provider": "local"},
     ]
     assert [b["name"] for b in cfg["endpoints"]["autocomplete"]] == ["autocomplete"]
     assert [b["name"] for b in cfg["endpoints"]["embed"]] == ["embed"]
@@ -71,7 +71,7 @@ def test_register_script_uses_pythonw_at_logon_with_battery_flags(real):
     assert "-LogonType Interactive" in script
     assert "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries" in script
     assert r"C:\offline-ai\run\router.py" in script and "offline-ai-router" in script
-    rt = remote.route(real, "desktop-ml5f3pj", "desktop-ml5f3pj")
+    rt = remote.route(real, "gpu-desktop", "gpu-desktop")
     assert len(rt.argv(remote.ps_command(script))[-1]) < 32_000
 
 
@@ -91,10 +91,13 @@ def test_register_script_fails_when_the_started_router_does_not_answer(real):
 
 
 @pytest.mark.local
-def test_an_ssh_login_finds_a_pythonw_that_the_users_session_can_run(real):
+def test_an_ssh_login_finds_a_pythonw_that_the_users_session_can_run():
     """The install runs over SSH, where uv's junctions do not resolve; the task does not."""
+    ident = manifest.real_identity()
+    assert ident != manifest.EXAMPLE_PATH, f"no {manifest.LOCAL_NAME}: this PC has no identity"
+    real = manifest.load(identity=ident)
     here = manifest.this_host(real, socket.gethostname())
-    assert here, "this PC is not in models.toml"
+    assert here, f"this PC's hostname is in no hosts.*.hostname of {ident}"
     script = (
         "try {"
         + router_deploy.find_pythonw_script()

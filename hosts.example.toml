@@ -1,0 +1,40 @@
+# Who each host alias in models.toml *is*: copy to `hosts.local.toml` (gitignored) and
+# fill in your own. Nothing in this file reaches a real machine: the addresses are
+# unassigned ones from Tailscale's range, so a fresh clone and CI load a complete
+# manifest that touches nothing.
+#
+# Looked up in this order (offline_ai/manifest.py): $OFFLINE_AI_HOSTS, then
+# hosts.local.toml in this checkout, then hosts.local.toml in the store
+# (C:\offline-ai, or $OFFLINE_AI_HOME), then this file.
+#
+# Only these belong here: [store] (pool, root), each host's hostname / tailscale_ip /
+# ssh, and [endpoints] / [providers] to opt this PC into a chain models.toml leaves out,
+# such as a cloud fallback. Never an API key: the router reads keys from the
+# environment, and only the variable's name is written anywhere.
+
+[store]
+pool = "http://100.64.0.1:8333/offline-ai"   # the SeaweedFS pool every PC refills from
+
+[hosts.gpu-desktop]
+hostname = "GPU-DESKTOP"        # what `hostname` prints on that PC
+tailscale_ip = "100.64.0.1"
+ssh = "me@100.64.0.1"           # any ssh target: user@ip, a MagicDNS name, an ~/.ssh/config Host
+
+[hosts.cpu-desktop]
+hostname = "CPU-DESKTOP"
+tailscale_ip = "100.64.0.2"
+ssh = "cpu-desktop"
+
+[hosts.laptop]
+hostname = "LAPTOP"
+tailscale_ip = "100.64.0.3"
+ssh = "laptop"
+
+[hosts.thin-laptop]
+hostname = "THIN-LAPTOP"
+tailscale_ip = "100.64.0.4"
+ssh = "thin-laptop"
+
+# To fall to the cloud when main and fallback are both down, and only on this PC:
+# [endpoints]
+# chat = ["main", "fallback", "claude"]

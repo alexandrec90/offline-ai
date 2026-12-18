@@ -1,22 +1,43 @@
 """Load and validate `models.toml`, the single source of truth for every PC.
 
+The repository is public, so `models.toml` names each PC only by a neutral alias
+(`gpu-desktop`) with its hardware. Who each alias *is* comes from a local identity file
+that git never sees: its Windows hostname, its Tailscale address, how to SSH to it,
+the storage pool's URL, and any chain this checkout opts into (a cloud provider, say).
+The first of these is used:
+
+1. `$OFFLINE_AI_HOSTS`;
+2. `hosts.local.toml` in this checkout;
+3. `hosts.local.toml` in the store (`$OFFLINE_AI_HOME`, else `C:\\offline-ai`), which
+   every checkout on that PC shares;
+4. `hosts.example.toml`, committed, with documentation addresses, so a fresh clone and
+   CI load a complete manifest that reaches nothing real.
+
 Stdlib only, like everything under `offline_ai/` that a script reaches: the PCs this runs
 on may have no `.venv` and no internet to build one, so the runtime needs Python alone.
 """
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "models.toml"
 HOME_ENV = "OFFLINE_AI_HOME"
+HOSTS_ENV = "OFFLINE_AI_HOSTS"
+LOCAL_NAME = "hosts.local.toml"
+EXAMPLE_PATH = REPO_ROOT / "hosts.example.toml"
+DEFAULT_STORE = r"C:\offline-ai"
+# What only the local identity file may say about a host: never committed.
+IDENTITY_KEYS = {"hostname", "tailscale_ip", "ssh"}
+LOCAL_TABLES = {"store", "hosts", "endpoints", "providers"}
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 # Each kind's folder under the store. The last four are the offline supplies
@@ -46,6 +67,11 @@ class Host:
     build: str
     ssh: str
     admin_hop: str = ""
+    hostname: str = ""  # what Windows calls it, from the local identity file
+
+    @property
+    def ssh_target(self) -> str:
+        return self.ssh or self.hostname or self.name
 
 
 @dataclass(frozen=True)
@@ -122,6 +148,7 @@ class Manifest:
     clients: tuple[str, ...] = ()  # PCs a person codes on: they run the router
     router_port: int = 8090
     providers: dict[str, Provider] = field(default_factory=dict)
+    identity: str = ""  # the local identity file the hosts' addresses came from
 
     def chain(self, endpoint: str) -> tuple[str, ...]:
         return self.endpoints.get(endpoint, ())
@@ -174,6 +201,7 @@ def _parse_host(name: str, raw: dict) -> Host:
         build=build,
         ssh=str(raw.get("ssh", "")),
         admin_hop=str(raw.get("admin_hop", "")),
+        hostname=str(raw.get("hostname", "")),
     )
 
 
@@ -331,6 +359,15 @@ def _check_role(m: Manifest, role: Role) -> None:
         raise ManifestError(f"{where}: host {role.host!r} serves nothing")
 
 
+def _check_hosts(m: Manifest) -> None:
+    unknown = [h for h in m.clients if h not in m.hosts]
+    if unknown:
+        raise ManifestError(f"clients.hosts: unknown host(s) {unknown}")
+    for host in m.hosts.values():
+        if host.admin_hop and host.admin_hop not in m.hosts:
+            raise ManifestError(f"hosts.{host.name}: admin_hop {host.admin_hop!r} is no host")
+
+
 def _cross_check(m: Manifest) -> None:
     _check_artifacts(m)
     seen_ports: dict[tuple[str, int], str] = {}
@@ -364,17 +401,72 @@ def parse(data: dict) -> Manifest:
         router_port=int(data.get("clients", {}).get("router_port", 8090)),
         providers={n: _parse_provider(n, raw) for n, raw in data.get("providers", {}).items()},
     )
-    unknown = [h for h in manifest.clients if h not in manifest.hosts]
-    if unknown:
-        raise ManifestError(f"clients.hosts: unknown host(s) {unknown}")
+    _check_hosts(manifest)
     _cross_check(manifest)
     _check_llama(manifest)
     return manifest
 
 
-def load(path: Path = MANIFEST_PATH) -> Manifest:
+def identity_path(env: Mapping[str, str] | None = None) -> Path:
+    """The local identity file this checkout uses (see the module docstring)."""
+    source: Mapping[str, str] = os.environ if env is None else env
+    if source.get(HOSTS_ENV):
+        return Path(source[HOSTS_ENV])
+    store = Path(source.get(HOME_ENV) or DEFAULT_STORE)
+    for candidate in (REPO_ROOT / LOCAL_NAME, store / LOCAL_NAME):
+        if candidate.is_file():
+            return candidate
+    return EXAMPLE_PATH
+
+
+def _merge_host(public: dict, alias: str, ident: object, where: str) -> dict:
+    if alias not in public:
+        raise ManifestError(f"{where}: hosts.{alias} is no host in models.toml")
+    if not isinstance(ident, dict):
+        raise ManifestError(f"{where}: hosts.{alias}: expected a table")
+    if extra := sorted(set(ident) - IDENTITY_KEYS):
+        raise ManifestError(
+            f"{where}: hosts.{alias}: only {sorted(IDENTITY_KEYS)} belong here, not {extra}"
+        )
+    return {**public[alias], **ident}
+
+
+def merge_identity(public: dict, local: dict, where: str) -> dict:
+    """models.toml with the local identity file laid over it. Raises ManifestError."""
+    if extra := sorted(set(local) - LOCAL_TABLES):
+        raise ManifestError(f"{where}: unknown table(s) {extra}; it holds {sorted(LOCAL_TABLES)}")
+    data = copy.deepcopy(public)
+    data["store"] = {**public.get("store", {}), **local.get("store", {})}
+    hosts = data.setdefault("hosts", {})
+    for alias, ident in local.get("hosts", {}).items():
+        hosts[alias] = _merge_host(hosts, alias, ident, where)
+    if missing := sorted(a for a, raw in hosts.items() if "tailscale_ip" not in raw):
+        raise ManifestError(f"{where}: no tailscale_ip for {missing}; see hosts.example.toml")
+    for table in ("endpoints", "providers"):
+        if table in local:
+            data[table] = {**public.get(table, {}), **local[table]}
+    return data
+
+
+def _read(path: Path) -> dict:
     with path.open("rb") as fh:
-        return parse(tomllib.load(fh))
+        return tomllib.load(fh)
+
+
+def load(path: Path = MANIFEST_PATH, identity: Path | None = None) -> Manifest:
+    """A manifest joined with an identity file: for `models.toml`, this PC's
+    (`identity_path()`) unless one is given. Another manifest, a test's say, carries its
+    hosts' identity inline and gets none unless one is given."""
+    if identity is None and path.resolve() != MANIFEST_PATH.resolve():
+        return parse(_read(path))
+    ident = identity or identity_path()
+    data = merge_identity(_read(path), _read(ident), ident.name)
+    return replace(parse(data), identity=str(ident))
+
+
+def real_identity() -> Path:
+    """This PC's own identity file, whatever `$OFFLINE_AI_HOSTS` says: for local-tier tests."""
+    return identity_path({k: v for k, v in os.environ.items() if k != HOSTS_ENV})
 
 
 def store_root(manifest: Manifest, env: Mapping[str, str] | None = None) -> Path:
@@ -393,9 +485,9 @@ def remote_path(manifest: Manifest, art: Artifact) -> str:
 
 
 def this_host(manifest: Manifest, hostname: str) -> str | None:
-    """Match a machine's hostname (any case) to its manifest name."""
+    """Match a machine's hostname (any case) to its alias: its `hostname`, else the alias."""
     lowered = hostname.lower()
-    for name in manifest.hosts:
-        if name.lower() == lowered:
+    for name, host in manifest.hosts.items():
+        if (host.hostname or name).lower() == lowered:
             return name
     return None

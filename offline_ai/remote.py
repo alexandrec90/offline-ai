@@ -5,9 +5,10 @@ and Windows PowerShell: no Python, no checkout. A script is sent base64-encoded
 (`-EncodedCommand`), so no shell between here and there can mangle its quoting, and
 reports back one marker line of JSON among whatever noise SSH prints.
 
-Admin on *this* PC: ML5F3PJ refuses SSH from itself and its own token is not elevated,
-so a host with `admin_hop` is reached by SSHing to the hop and back (as
-`netlog/elevated.sh` does). An SSH login gets a full admin token.
+Admin on *this* PC: the GPU desktop refuses SSH from itself and its own token is not
+elevated, so a host with `admin_hop` is reached by SSHing to the hop and back. An SSH
+login gets a full admin token. Hosts are named by alias; the SSH target of each, and of
+its hop, comes from the local identity file (`Host.ssh_target`).
 """
 
 from __future__ import annotations
@@ -95,12 +96,11 @@ class Here(Route):
 def route(manifest: Manifest, host: str, here: str | None) -> Route:
     """The way to `host` from `here`, with an admin token either way."""
     h = manifest.hosts[host]
-    target = h.ssh or host
     if host != here:
-        return Route(target)
+        return Route(h.ssh_target)
     if not h.admin_hop:
         raise RemoteError(f"{host} is this PC and has no admin_hop in models.toml")
-    return Route(target, h.admin_hop)
+    return Route(h.ssh_target, manifest.hosts[h.admin_hop].ssh_target)
 
 
 def run_cmd(argv: list[str], timeout: float) -> tuple[int, str]:

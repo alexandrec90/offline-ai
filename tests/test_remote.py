@@ -52,7 +52,7 @@ def test_emit_and_parse_marker_among_ssh_noise():
 
 def _manifest():
     data = manifest_data()
-    data["hosts"]["hub-pc"]["ssh"] = "alexa@100.1.1.1"
+    data["hosts"]["hub-pc"]["ssh"] = "me@100.1.1.1"
     data["hosts"]["hub-pc"]["admin_hop"] = "far-pc"
     return manifest.parse(data)
 
@@ -66,14 +66,25 @@ def test_route_to_another_pc_is_direct():
 
 def test_route_to_this_pc_hops_out_and_back_for_an_admin_token():
     rt = remote.route(_manifest(), "hub-pc", "hub-pc")
-    assert rt == remote.Route("alexa@100.1.1.1", "far-pc")
+    assert rt == remote.Route("me@100.1.1.1", "far-pc")
     argv = rt.argv("powershell -EncodedCommand X")
     assert argv[:-1] == ["ssh", *remote.SSH_OPTS, "far-pc"]
     assert argv[-1] == " ".join(
-        ["ssh", *remote.SSH_OPTS, "alexa@100.1.1.1", "powershell -EncodedCommand X"]
+        ["ssh", *remote.SSH_OPTS, "me@100.1.1.1", "powershell -EncodedCommand X"]
     )
     with pytest.raises(remote.RemoteError):
         rt.scp_argv("a", "b")
+
+
+def test_the_hop_is_reached_by_its_own_ssh_target_not_its_alias():
+    """Aliases (`thin-laptop`) resolve nowhere: SSH needs the identity file's target."""
+    data = manifest_data()
+    data["hosts"]["hub-pc"]["admin_hop"] = "far-pc"
+    data["hosts"]["far-pc"]["ssh"] = "me@100.1.1.2"
+    rt = remote.route(manifest.parse(data), "hub-pc", "hub-pc")
+    assert rt.hop == "me@100.1.1.2"
+    data["hosts"]["far-pc"] |= {"ssh": "", "hostname": "FAR-7"}
+    assert remote.route(manifest.parse(data), "far-pc", "hub-pc").target == "FAR-7"
 
 
 def test_route_to_this_pc_without_a_hop_is_refused():
