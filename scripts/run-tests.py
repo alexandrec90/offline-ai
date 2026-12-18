@@ -522,12 +522,16 @@ def frontend_run(
         return [], unnamed, ""
     rest = [path for path in unnamed if path not in sources]
     cmd = vitest_related(root, tier[0], sources)
+    if cmd is None and provision_frontend(root, tier[0]):
+        cmd = vitest_related(root, tier[0], sources)
     if cmd is None:
         where = (root / tier[0] / "node_modules" / ".bin").relative_to(root).as_posix()
         failure = (
-            f"# vitest: {len(sources)} frontend file(s) changed and {where} has no vitest.\n"
-            "# fix: provision the tree (`npm ci` in the frontend dir), then run this again.\n"
+            f"# vitest: {len(sources)} frontend file(s) changed and {where} has no vitest,\n"
+            "# and installing it failed. Not the session's to fix: it is in logs/friction.md\n"
+            "# for the fix pass. Do not install anything by hand; stop and report it.\n"
         )
+        note_friction(root, f"run-tests.py: could not install the frontend's vitest ({where})")
         return [], rest, failure
     print(f"run-tests: vitest related for {len(sources)} frontend file(s)")
     return cmd, rest, ""
@@ -574,17 +578,50 @@ def rerun_in_tree_venv(module: str, argv: list[str] | None) -> int | None:
     the vendored tree is on no mypy search path here, so a run naming this file reported
     `import-not-found` on the statement, a finding no edit to the project's code can fix.
     """
-    hooks = REPO_ROOT / "scripts" / "hooks"
-    if not (hooks / "toolchain.py").is_file():
-        return None
-    sys.path.insert(0, str(hooks))
-    try:
-        rerun = importlib.import_module("toolchain").rerun_in_venv
-    except (ImportError, AttributeError):
+    rerun = getattr(vendored_toolchain(), "rerun_in_venv", None)
+    if rerun is None:
         return None
     return rerun(
         REPO_ROOT, module, Path(__file__).resolve(), sys.argv[1:] if argv is None else argv
     )
+
+
+def vendored_toolchain() -> Any | None:
+    """The vendored `scripts/hooks/toolchain.py`, or None where the tree has none."""
+    hooks = REPO_ROOT / "scripts" / "hooks"
+    if not (hooks / "toolchain.py").is_file():
+        return None
+    if str(hooks) not in sys.path:
+        sys.path.insert(0, str(hooks))
+    try:
+        return importlib.import_module("toolchain")
+    except ImportError:
+        return None
+
+
+def provision_frontend(root: Path, front_dir: str) -> bool:
+    """Whether the vendored toolchain installed the tier's `node_modules` just now.
+
+    A tree with no vitest used to fail telling the session to run `npm ci` itself, and
+    sessions doing that bootstrap by hand is what `.claude/rules/session-scope.md` ends.
+    Never in CI, whose workflow builds its own; no vendored installer is a no.
+    """
+    install = getattr(vendored_toolchain(), "provision_frontend", None)
+    if install is None or os.environ.get("CI"):
+        return False
+    return bool(install(root, front_dir))
+
+
+def note_friction(root: Path, line: str) -> None:
+    """Append `line` to the tree's `logs/friction.md`, which the fix pass files on the
+    harness ledger. Never raises: the run's own failure is already being reported."""
+    try:
+        path = root / "logs" / "friction.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"- {line}\n")
+    except OSError:
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
