@@ -204,20 +204,29 @@ def test_switching_a_role_to_another_model_is_one_line():
     ],
 )
 def test_placement_on_a_gpu_is_the_models_else_fit_fills_it(layers, moe, fit, want):
-    model = manifest.Artifact("m", "model", "m.gguf", 1, "", "https://x", ("h",), gpu_layers=layers, n_cpu_moe=moe)
+    model = manifest.Artifact(
+        "m", "model", "m.gguf", 1, "", "https://x", ("h",), gpu_layers=layers, n_cpu_moe=moe
+    )
     role = manifest.Role("r", "h", "m", 8000, fit_target_mib=fit)
     assert serve.placement_args(model, role, "cuda") == want
 
 
 def test_placement_on_a_cpu_host_is_always_no_layers():
-    model = manifest.Artifact("m", "model", "m.gguf", 1, "", "https://x", ("h",), gpu_layers="all", n_cpu_moe=4)
+    model = manifest.Artifact(
+        "m", "model", "m.gguf", 1, "", "https://x", ("h",), gpu_layers="all", n_cpu_moe=4
+    )
     role = manifest.Role("r", "h", "m", 8000, fit_target_mib=1536)
     assert serve.placement_args(model, role, "cpu") == ["--n-gpu-layers", "0"]
 
 
 def _with_external() -> manifest.Manifest:
     data = manifest_data()
-    data["roles"]["ollama"] = {"engine": "external", "host": "far-pc", "model": "qwen2.5-coder:7b", "port": 11434}
+    data["roles"]["ollama"] = {
+        "engine": "external",
+        "host": "far-pc",
+        "model": "qwen2.5-coder:7b",
+        "port": 11434,
+    }
     data["endpoints"]["chat"] = ["main", "ollama"]
     return manifest.parse(data)
 
