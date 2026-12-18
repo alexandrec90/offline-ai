@@ -204,7 +204,9 @@ def prepare(
     """The request this backend gets: its base path, its key, its model. Raises NoKey."""
     target = backend.base_path + path
     if backend.provider == LOCAL:
-        return target, list(headers), body
+        # An external engine (Ollama, LM Studio...) picks its model by name; llama-server
+        # serves one, so its backend names none and the body goes through untouched.
+        return target, list(headers), rewrite_body(body, backend.model, ())
     key = env.get(backend.key_env, "")
     if not key:
         raise NoKey(f"no key: ${backend.key_env} is not set")

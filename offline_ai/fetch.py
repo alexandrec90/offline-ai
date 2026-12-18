@@ -87,7 +87,8 @@ def select(
         if ids:
             wanted = art.id in ids
         else:
-            wanted = any(h in art.hosts for h in hosts) and (include_optional or not art.optional)
+            on_host = any(h in art.hosts for h in hosts)
+            wanted = on_host and (include_optional or not manifest.is_optional(art))
         if wanted and art not in chosen:
             chosen.append(art)
     return chosen

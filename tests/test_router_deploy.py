@@ -41,6 +41,27 @@ def test_a_cloud_backend_carries_the_name_of_its_key_never_a_key(real, monkeypat
     assert "sk-must-not-leak" not in str(router_deploy.router_config(real))
 
 
+def test_an_external_engine_backend_names_its_apps_model():
+    from conftest import manifest_data
+
+    data = manifest_data()
+    data["roles"]["ollama"] = {
+        "engine": "external",
+        "host": "far-pc",
+        "model": "qwen2.5-coder:7b",
+        "port": 11434,
+    }
+    data["endpoints"]["chat"] = ["main", "ollama"]
+    m = manifest.parse(data)
+    assert router_deploy.backend(m, "ollama") == {
+        "name": "ollama",
+        "url": "http://100.1.1.2:11434",
+        "provider": "local",
+        "model": "qwen2.5-coder:7b",
+    }
+    assert "model" not in router_deploy.backend(m, "main")
+
+
 def test_copy_local_writes_a_config_the_router_loads(real, tmp_path):
     written = router_deploy.copy_local(real, tmp_path / "run")
     assert [p.name for p in written] == ["router.py", "router.json"]

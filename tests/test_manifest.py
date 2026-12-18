@@ -179,6 +179,56 @@ def test_for_host_leaves_out_optional_unless_asked(small_manifest):
     ]
 
 
+def test_a_model_carries_its_run_settings_and_a_role_only_its_placement():
+    data = manifest_data()
+    data["artifact"][0].update(
+        ctx=32768, gpu_layers="AUTO", n_cpu_moe=24, chat_template="llama3", args=["--temp", "0.7"]
+    )
+    m = manifest.parse(data)
+    art = m.artifact("m1")
+    assert (art.ctx, art.gpu_layers, art.n_cpu_moe, art.chat_template, art.args) == (
+        32768,
+        "",  # auto: --fit places the layers
+        24,
+        "llama3",
+        ("--temp", "0.7"),
+    )
+    assert m.model_of(m.roles["main"]) == art
+    assert m.ctx_of(m.roles["main"]) == 32768
+    data["roles"]["main"]["ctx"] = 8192
+    assert manifest.parse(data).ctx_of(manifest.parse(data).roles["main"]) == 8192
+
+
+def test_run_settings_are_read_for_models_only():
+    zip_entry = dict(manifest_data()["artifact"][3], ctx=99, args=["--x"])
+    art = manifest.parse_artifact(zip_entry, 0)
+    assert (art.ctx, art.args) == (0, ())
+
+
+def test_an_external_role_needs_no_artifact_and_names_that_apps_model():
+    data = manifest_data()
+    data["roles"]["ollama"] = {
+        "engine": "external",
+        "host": "far-pc",
+        "model": "qwen2.5-coder:7b",
+        "port": 11434,
+    }
+    m = manifest.parse(data)
+    role = m.roles["ollama"]
+    assert role.engine == manifest.EXTERNAL
+    assert m.model_of(role) is None
+    assert m.ctx_of(role) == manifest.DEFAULT_CTX
+
+
+def test_an_optional_model_a_role_runs_is_required():
+    data = manifest_data()
+    assert manifest.parse(data).is_optional(manifest.parse(data).artifact("alt"))
+    data["roles"]["main"]["model"] = "alt"
+    m = manifest.parse(data)
+    assert not m.is_optional(m.artifact("alt"))
+    assert [a.id for a in m.for_host("hub-pc")] == ["m1", "alt", "zip"]
+
+
 def _mutated(path: list, value: object) -> dict:
     data = copy.deepcopy(manifest_data())
     target = data
@@ -227,6 +277,13 @@ _DELETE = object()
             "key_env names no environment variable",
         ),
         (["providers"], {"main": {"kind": "openai", "model": "x"}}, "both a role and a provider"),
+        (["artifact", 0, "gpu_layers"], "most", "gpu_layers 'most'"),
+        (["artifact", 0, "chat_template"], "{{ messages }}", "built-in name"),
+        (["artifact", 0, "ctx"], -1, "cannot be negative"),
+        (["artifact", 0, "n_cpu_moe"], -2, "cannot be negative"),
+        (["roles", "main", "engine"], "ollama", "engine 'ollama'"),
+        (["roles", "main", "chat_template"], "chatml", "belongs to the model"),
+        (["roles", "main", "n_cpu_moe"], 20, "belongs to the model"),
     ],
 )
 def test_parse_refuses_what_nothing_downstream_could_act_on(path, value, message):

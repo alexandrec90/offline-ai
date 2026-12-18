@@ -212,6 +212,10 @@ def test_a_cloud_backend_without_its_key_is_skipped_not_marked_down(serve):
 def test_prepare_and_rewrite_body():
     local = router.Backend("m", "http://h:1")
     assert router.prepare(local, "/v1/x", [("a", "b")], b"{}", {}) == ("/v1/x", [("a", "b")], b"{}")
+    # An external engine's server (Ollama...) gets its own model name, and keeps the headers.
+    ollama = router.Backend("o", "http://h:11434", model="qwen2.5-coder:7b")
+    _, kept, sent = router.prepare(ollama, "/v1/x", [("a", "b")], b'{"model":"chat"}', {})
+    assert kept == [("a", "b")] and json.loads(sent) == {"model": "qwen2.5-coder:7b"}
     openai = router.Backend("o", "https://api.openai.com", "openai", "gpt", "K")
     path, headers, body = router.prepare(
         openai, "/v1/chat/completions", [], b'{"model":"chat"}', {"K": "k"}

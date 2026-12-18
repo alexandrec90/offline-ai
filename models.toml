@@ -91,8 +91,11 @@ model = "qwen/qwen3-coder"
 # Roles: the servers this system runs, each on one host with one model.
 # ---------------------------------------------------------------------------------------
 
-# Server settings, one table per role (offline_ai/serve.py turns them into llama-server
-# flags). Every server listens on its host's Tailscale IP only. `yield_to` stops the
+# A role is placement only: host, port, threads, priority, VRAM margin, and the flags of
+# its job (slots, batch, KV cache). How a *model* runs (window, GPU layers, template,
+# sampling) is in its [[artifact]], so switching a role to another model is the one line
+# `model = "..."` and a `serve.py register --role <role>`. A role's `ctx` overrides its
+# model's window on that one server. Every server listens on its host's Tailscale IP only. `yield_to` stops the
 # server while that program runs and restarts it after; clients fall through to the
 # next role in their endpoint's chain meanwhile.
 
@@ -100,39 +103,34 @@ model = "qwen/qwen3-coder"
 host = "gpu-desktop"
 model = "qwen3-coder-30b-a3b"
 port = 8082                    # not 8080: each PC's SeaweedFS volume server listens there
-ctx = 32768
 threads = 6
 # llama.cpp's --fit (on by default) places as many layers and MoE experts on the GPU as
 # fit, leaving this much VRAM free: three displays and the desktop need it.
 fit_target_mib = 1536
 priority = "BelowNormal"       # the daily-use PC: generation must not make it stutter
 yield_to = ["D2R.exe"]         # the game needs the VRAM and the CPU
-args = [
-  "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-  "--parallel", "1",
-  # Qwen3-Coder's recommended sampling.
-  "--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05",
-]
+args = ["--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--parallel", "1"]
 
 [roles.fallback]
 host = "laptop"
 model = "qwen2.5-coder-7b"
 port = 8081
-# Same window as main: the router may hand either one the same conversation. The q8_0
-# KV cache for 32k tokens of a 7B model is about 1 GB of the laptop's 16 GB.
-ctx = 32768
 threads = 4
-args = [
-  "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-  "--parallel", "1",
-  "--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05",
-]
+args = ["--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--parallel", "1"]
+
+# A server some other app keeps (Ollama, LM Studio, vLLM) joins a chain as a role with
+# `engine = "external"`: `model` is that app's name for it, `port` where it listens on
+# the host's Tailscale address. serve.py leaves it alone; the router and healthcheck use it.
+# [roles.ollama]
+# engine = "external"
+# host = "laptop"
+# model = "qwen2.5-coder:7b"
+# port = 11434
 
 [roles.autocomplete]
 host = "cpu-desktop"
 model = "qwen2.5-coder-1.5b"
 port = 8012
-ctx = 8192
 threads = 4
 # FIM settings from llama.vscode: one slot, a big batch, KV reuse across keystrokes.
 args = ["--parallel", "1", "--batch-size", "1024", "--ubatch-size", "1024", "--cache-reuse", "256"]
@@ -141,7 +139,6 @@ args = ["--parallel", "1", "--batch-size", "1024", "--ubatch-size", "1024", "--c
 host = "cpu-desktop"
 model = "qwen3-embedding-0.6b"
 port = 8013
-ctx = 8192
 threads = 2
 priority = "BelowNormal"       # indexing must not slow autocomplete on the same CPU
 args = ["--embedding", "--pooling", "last", "--batch-size", "8192", "--ubatch-size", "8192"]
@@ -172,6 +169,8 @@ sha256 = "69cd7578d77dffc0b17e34bad9ef998d08ae0e20ccceef21bad4e7eb3d8c553b"  # p
 url = "https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/resolve/b17cb02dd882d5b6ab62fc777ad2995f19668350/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf"
 license = "apache-2.0"
 hosts = ["gpu-desktop"]
+ctx = 32768
+args = ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05"]  # Qwen's advice
 
 [[artifact]]
 id = "gpt-oss-20b"
@@ -185,6 +184,8 @@ url = "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070
 license = "apache-2.0"
 hosts = ["gpu-desktop"]
 optional = true
+ctx = 32768
+args = ["--temp", "1.0", "--top-p", "1.0", "--top-k", "0"]  # OpenAI's advice for gpt-oss
 
 [[artifact]]
 id = "qwen3.6-35b-a3b"
@@ -198,6 +199,8 @@ url = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd59
 license = "apache-2.0"
 hosts = ["gpu-desktop"]
 optional = true
+ctx = 32768
+args = ["--temp", "0.6", "--top-p", "0.95", "--top-k", "20"]  # Qwen3's advice for coding
 
 # --- fallback: dense 7B on the laptop's CPU ---------------------------------------------
 [[artifact]]
@@ -211,6 +214,10 @@ sha256 = "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6"  # p
 url = "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/1f629da0c8bed16b9e50cee91c70693650e66c35/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf"
 license = "apache-2.0"
 hosts = ["laptop"]
+# Same window as main: the router may hand either one the same conversation. The q8_0
+# KV cache for 32k tokens of a 7B model is about 1 GB of the laptop's 16 GB.
+ctx = 32768
+args = ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05"]
 
 # --- autocomplete (FIM) and embeddings: small, CPU-only on the CPU desktop ----------------
 [[artifact]]
@@ -224,6 +231,7 @@ sha256 = "29871c94d15727a6e243f79a37113d4ae625a6215b5e800bf41a23af2da32832"  # p
 url = "https://huggingface.co/ggml-org/Qwen2.5-Coder-1.5B-Q8_0-GGUF/resolve/8be1b8a895a84beea772817caaa71eba6b6e0d07/qwen2.5-coder-1.5b-q8_0.gguf"
 license = "apache-2.0"
 hosts = ["cpu-desktop"]
+ctx = 8192
 
 [[artifact]]
 id = "qwen2.5-coder-3b"
@@ -237,6 +245,7 @@ url = "https://huggingface.co/ggml-org/Qwen2.5-Coder-3B-Q8_0-GGUF/resolve/9c1de1
 license = "qwen-research"
 hosts = ["cpu-desktop"]
 optional = true
+ctx = 8192
 
 [[artifact]]
 id = "qwen3-embedding-0.6b"
@@ -249,6 +258,7 @@ sha256 = "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"  # p
 url = "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf"
 license = "apache-2.0"
 hosts = ["cpu-desktop"]
+ctx = 8192
 
 # --- llama.cpp, pinned build b13269 (2026-12-14) ----------------------------------------
 # CUDA 13.5 rather than 12.4: the 3060 Ti's driver (621.40) supports it and the pair is

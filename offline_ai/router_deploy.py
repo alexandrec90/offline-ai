@@ -15,7 +15,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from offline_ai import remote
-from offline_ai.manifest import CHAT, Manifest
+from offline_ai.manifest import CHAT, EXTERNAL, Manifest
 
 ROUTER_SOURCE = Path(__file__).with_name("router.py")
 TASK = "offline-ai-router"
@@ -26,7 +26,10 @@ def backend(manifest: Manifest, name: str) -> dict[str, Any]:
     if name in manifest.roles:
         role = manifest.roles[name]
         ip = manifest.hosts[role.host].tailscale_ip
-        return {"name": name, "url": f"http://{ip}:{role.port}", "provider": "local"}
+        local = {"name": name, "url": f"http://{ip}:{role.port}", "provider": "local"}
+        if role.engine == EXTERNAL:
+            local["model"] = role.model  # that app's own name for it
+        return local
     p = manifest.providers[name]
     return {
         "name": name,

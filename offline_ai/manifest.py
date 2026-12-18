@@ -76,19 +76,32 @@ class Host:
 
 @dataclass(frozen=True)
 class Role:
+    """A server on one host running one model. What the *model* needs (window, GPU
+    placement, template, sampling) is the model's entry; a role holds only what its host
+    and job need, so pointing a role at another model is a one-line change."""
+
     name: str
     host: str
-    model: str
+    model: str  # an artifact id; for the `external` engine, the name that app serves
     port: int
-    ctx: int = 8192
+    ctx: int = 0  # 0: the model's own window
     threads: int = 0  # 0: the host's `threads`
     fit_target_mib: int = 0  # 0: llama.cpp's own margin; GPU hosts only
     priority: str = "Normal"
     yield_to: tuple[str, ...] = ()
-    args: tuple[str, ...] = ()
+    args: tuple[str, ...] = ()  # this job's flags (slots, batch, --embedding), not the model's
+    engine: str = "llama.cpp"
 
 
 PRIORITIES = {"Idle", "BelowNormal", "Normal", "AboveNormal"}
+DEFAULT_CTX = 8192
+LLAMA_CPP = "llama.cpp"
+# A server another app runs and keeps (Ollama, LM Studio, vLLM...): OpenAI-compatible on
+# the role's port. Nothing here installs or launches it; the router names its model.
+EXTERNAL = "external"
+ENGINES = {LLAMA_CPP, EXTERNAL}
+GPU_LAYERS_RE = re.compile(r"^(auto|all|\d+)$")
+TEMPLATE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 # A cloud API a chain may fall to when online and wanted: base URL and the environment
 # variable the router reads the key from. Only the variable's *name* is ever written down.
@@ -131,6 +144,12 @@ class Artifact:
     version: str = ""  # llama-cpp only: the release tag, e.g. b13269
     folder: str = ""  # mirrors only: a folder under the store, instead of the kind's own
     integrity: str = ""  # npm only: the lockfile's `sha512-<base64>`, npm's own hash
+    # Models only: how to run it, wherever it runs.
+    ctx: int = 0  # the context window it is served with
+    gpu_layers: str = ""  # "" or "auto": llama.cpp's --fit places them; "all"; or a count
+    n_cpu_moe: int = 0  # MoE layers whose experts stay in RAM; 0 leaves it to --fit
+    chat_template: str = ""  # "": the template in the GGUF; else a llama.cpp built-in name
+    args: tuple[str, ...] = ()  # the model's own flags: its recommended sampling
 
     @property
     def subdir(self) -> str:
@@ -163,10 +182,27 @@ class Manifest:
                 return art
         raise KeyError(artifact_id)
 
+    def is_optional(self, art: Artifact) -> bool:
+        """Marked optional and run by no role: pointing a role at it makes it required."""
+        return art.optional and all(r.model != art.id for r in self.roles.values())
+
     def for_host(self, host: str, include_optional: bool = False) -> list[Artifact]:
         return [
-            a for a in self.artifacts if host in a.hosts and (include_optional or not a.optional)
+            a
+            for a in self.artifacts
+            if host in a.hosts and (include_optional or not self.is_optional(a))
         ]
+
+    def model_of(self, role: Role) -> Artifact | None:
+        """The artifact a role runs; None for an external engine's own model."""
+        if role.engine == EXTERNAL:
+            return None
+        return self.artifact(role.model)
+
+    def ctx_of(self, role: Role) -> int:
+        """The window a role runs with: its own override, else its model's."""
+        model = self.model_of(role)
+        return role.ctx or (model.ctx if model else 0) or DEFAULT_CTX
 
     def roles_on(self, host: str) -> list[Role]:
         return [r for r in self.roles.values() if r.host == host]
@@ -241,7 +277,28 @@ def parse_artifact(raw: dict, index: int) -> Artifact:
         model=str(raw.get("model", "")),
         build=str(raw.get("build", "")),
         version=str(raw.get("version", "")),
+        **(_parse_run(raw, where) if kind == "model" else {}),
     )
+
+
+def _parse_run(raw: dict, where: str) -> dict[str, Any]:
+    """A model's own run settings, the same on any host that serves it."""
+    layers = str(raw.get("gpu_layers", "")).lower()
+    if layers and not GPU_LAYERS_RE.match(layers):
+        raise ManifestError(f"{where}: gpu_layers {layers!r} is not auto, all or a count")
+    template = str(raw.get("chat_template", ""))
+    if template and not TEMPLATE_RE.match(template):
+        raise ManifestError(f"{where}: chat_template {template!r} is not a llama.cpp built-in name")
+    ctx, moe = int(raw.get("ctx", 0)), int(raw.get("n_cpu_moe", 0))
+    if ctx < 0 or moe < 0:
+        raise ManifestError(f"{where}: ctx and n_cpu_moe cannot be negative")
+    return {
+        "ctx": ctx,
+        "gpu_layers": "" if layers == "auto" else layers,
+        "n_cpu_moe": moe,
+        "chat_template": template,
+        "args": tuple(str(a) for a in raw.get("args", ())),
+    }
 
 
 def _check_llama(m: Manifest) -> None:
@@ -250,7 +307,7 @@ def _check_llama(m: Manifest) -> None:
             raise ManifestError(
                 f"artifact {art.id!r}: llama-cpp needs build cuda|cpu and a version"
             )
-    for host in {r.host for r in m.roles.values()}:
+    for host in {r.host for r in m.roles.values() if r.engine == LLAMA_CPP}:
         zips = m.llama_zips(host)
         if not zips:
             raise ManifestError(
@@ -321,12 +378,19 @@ def _parse_role(name: str, table: dict[str, Any]) -> Role:
     port = int(_require(table, "port", where))
     if not 1024 <= port <= 65535:
         raise ManifestError(f"{where}: port {port} is outside 1024-65535")
+    engine = str(table.get("engine", LLAMA_CPP))
+    if engine not in ENGINES:
+        raise ManifestError(f"{where}: engine {engine!r} is not one of {sorted(ENGINES)}")
+    for moved in ("chat_template", "gpu_layers", "n_cpu_moe"):
+        if moved in table:
+            raise ManifestError(f"{where}: {moved} belongs to the model's [[artifact]] entry")
     return Role(
         name=name,
         host=str(_require(table, "host", where)),
         model=str(_require(table, "model", where)),
         port=port,
-        ctx=int(table.get("ctx", 8192)),
+        engine=engine,
+        ctx=int(table.get("ctx", 0)),
         threads=int(table.get("threads", 0)),
         fit_target_mib=int(table.get("fit_target_mib", 0)),
         priority=priority,
@@ -350,6 +414,8 @@ def _check_role(m: Manifest, role: Role) -> None:
     where = f"roles.{role.name}"
     if role.host not in m.hosts:
         raise ManifestError(f"{where}: unknown host {role.host!r}")
+    if role.engine == EXTERNAL:
+        return  # another app serves its own model there: nothing of ours to place
     model = next((a for a in m.artifacts if a.id == role.model), None)
     if model is None or model.kind != "model":
         raise ManifestError(f"{where}: {role.model!r} is not a model artifact")
