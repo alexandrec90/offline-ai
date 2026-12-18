@@ -274,7 +274,10 @@ def test_placeholder_speaks_the_openai_chat_api():
     _, _, body = router.placeholder_reply("/v1/chat/completions", b'{"model": "chat"}')
     reply = json.loads(body)
     assert reply["object"] == "chat.completion"
-    assert reply["choices"][0]["message"] == {"role": "assistant", "content": router.PLACEHOLDER_TEXT}
+    assert reply["choices"][0]["message"] == {
+        "role": "assistant",
+        "content": router.PLACEHOLDER_TEXT,
+    }
     _, kind, body = router.placeholder_reply("/v1/chat/completions", b'{"stream": true}')
     lines = [ln for ln in body.decode().splitlines() if ln.startswith("data: ")]
     assert kind == "text/event-stream" and lines[-1] == "data: [DONE]"
@@ -292,7 +295,9 @@ def test_placeholder_autocomplete_suggests_nothing(path):
 
 
 def test_placeholder_embeddings_are_stable_unit_vectors():
-    _, _, body = router.placeholder_reply("/v1/embeddings", b'{"input": ["a", "b"], "model": "embed"}')
+    _, _, body = router.placeholder_reply(
+        "/v1/embeddings", b'{"input": ["a", "b"], "model": "embed"}'
+    )
     data = json.loads(body)["data"]
     assert [d["index"] for d in data] == [0, 1]
     a, b = (d["embedding"] for d in data)

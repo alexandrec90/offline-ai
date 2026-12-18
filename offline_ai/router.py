@@ -261,7 +261,11 @@ def _anthropic_reply(model: str, stream: bool) -> tuple[str, bytes]:
             ("message_start", {"type": "message_start", "message": start}),
             (
                 "content_block_start",
-                {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                },
             ),
             (
                 "content_block_delta",
@@ -297,8 +301,16 @@ def _openai_chat_reply(model: str, stream: bool) -> tuple[str, bytes]:
         body["usage"] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         return "application/json", json.dumps(body).encode("utf-8")
     delta = {"role": "assistant", "content": PLACEHOLDER_TEXT}
-    first = dict(base, object="chat.completion.chunk", choices=[{"index": 0, "delta": delta, "finish_reason": None}])
-    last = dict(base, object="chat.completion.chunk", choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}])
+    first = dict(
+        base,
+        object="chat.completion.chunk",
+        choices=[{"index": 0, "delta": delta, "finish_reason": None}],
+    )
+    last = dict(
+        base,
+        object="chat.completion.chunk",
+        choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}],
+    )
     return "text/event-stream", _sse([("", first), ("", last)]) + b"data: [DONE]\n\n"
 
 
@@ -323,7 +335,12 @@ def _embeddings_reply(req: Mapping[str, Any], model: str) -> dict[str, Any]:
         {"object": "embedding", "index": i, "embedding": embedding(str(t), dim)}
         for i, t in enumerate(items)
     ]
-    return {"object": "list", "data": data, "model": model, "usage": {"prompt_tokens": 0, "total_tokens": 0}}
+    return {
+        "object": "list",
+        "data": data,
+        "model": model,
+        "usage": {"prompt_tokens": 0, "total_tokens": 0},
+    }
 
 
 def _as_json(payload: object) -> tuple[str, bytes]:
@@ -345,7 +362,10 @@ _Reply = Callable[[dict[str, Any], str, bytes], tuple[str, bytes]]
 PLACEHOLDER_ROUTES: tuple[tuple[str, _Reply], ...] = (
     ("/messages/count_tokens", lambda req, model, body: _as_json({"input_tokens": len(body) // 4})),
     ("/messages", lambda req, model, body: _anthropic_reply(model, bool(req.get("stream")))),
-    ("/chat/completions", lambda req, model, body: _openai_chat_reply(model, bool(req.get("stream")))),
+    (
+        "/chat/completions",
+        lambda req, model, body: _openai_chat_reply(model, bool(req.get("stream"))),
+    ),
     (
         "/completions",
         lambda req, model, body: _as_json(

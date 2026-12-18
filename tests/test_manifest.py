@@ -22,7 +22,9 @@ def test_the_committed_models_toml_is_valid():
     assert [r.name for r in m.local_chain("autocomplete")] == ["autocomplete"]
     assert m.providers["placeholder"].kind == manifest.PLACEHOLDER
     for endpoint, chain in m.endpoints.items():
-        assert chain[-1] == "placeholder", f"{endpoint}: anything after the placeholder is never reached"
+        assert chain[-1] == "placeholder", (
+            f"{endpoint}: anything after the placeholder is never reached"
+        )
     assert m.providers["claude"].url == "https://api.anthropic.com"
     assert m.providers["claude"].key_env == "ANTHROPIC_API_KEY"
     assert "claude" not in m.chain("chat"), "local is the default: a cloud provider is opt-in"
