@@ -19,6 +19,7 @@ def fake_backend(name: str, status: int = 200, chunks: list[bytes] | None = None
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         seen: ClassVar[list[tuple[str, bytes]]] = []
+        headers_seen: ClassVar[list[dict[str, str]]] = []
 
         def log_message(self, *args):
             return
@@ -26,6 +27,7 @@ def fake_backend(name: str, status: int = 200, chunks: list[bytes] | None = None
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
             Handler.seen.append((self.path, self.rfile.read(n)))
+            Handler.headers_seen.append({k.lower(): v for k, v in self.headers.items()})
             self.send_response(status)
             if chunks is None:
                 data = json.dumps({"from": name}).encode()
@@ -74,14 +76,24 @@ def dead_url() -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def start_router(serve, backends: list[router.Backend]) -> tuple[int, router.Pool]:
-    pool = router.Pool(backends)
-    return serve(router.make_server("127.0.0.1", 0, pool)), pool
+def start_router(
+    serve, chat: list[router.Backend], env=None, **others: list[router.Backend]
+) -> tuple[int, router.Routes]:
+    pools = {"chat": router.Pool(chat)} | {k: router.Pool(v) for k, v in others.items()}
+    routes = router.Routes(pools, "chat")
+    return serve(router.make_server("127.0.0.1", 0, routes, env if env is not None else {})), routes
 
 
-def call(port: int, method: str = "POST", path: str = "/v1/messages", body: bytes = b"{}"):
+def call(
+    port: int,
+    method: str = "POST",
+    path: str = "/v1/messages",
+    body: bytes = b"{}",
+    headers: dict[str, str] | None = None,
+):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    conn.request(method, path, body=body, headers={"Content-Type": "application/json"})
+    sent = {"Content-Type": "application/json"} | (headers or {})
+    conn.request(method, path, body=body, headers=sent)
     resp = conn.getresponse()
     data = resp.read()
     conn.close()
@@ -100,8 +112,32 @@ def test_forwards_path_and_body_to_the_first_backend(serve):
     assert main.seen == [("/v1/messages", b'{"model":"x"}')]
 
 
+def test_each_endpoint_has_its_own_chain_and_strips_its_prefix(serve):
+    chat, fim = fake_backend("chat"), fake_backend("fim")
+    port, _ = start_router(
+        serve,
+        [router.Backend("main", backend_url(serve, chat))],
+        autocomplete=[router.Backend("autocomplete", backend_url(serve, fim))],
+    )
+    _, data = call(port, path="/autocomplete/infill?x=1")
+    assert json.loads(data) == {"from": "fim"} and fim.seen[0][0] == "/infill?x=1"
+    _, data = call(port, path="/chat/v1/chat/completions")
+    assert json.loads(data) == {"from": "chat"} and chat.seen[-1][0] == "/v1/chat/completions"
+    call(port, path="/v1/models")  # no endpoint named: the default one, path untouched
+    assert chat.seen[-1][0] == "/v1/models"
+
+
+def test_resolve_splits_the_endpoint_off_the_path():
+    routes = router.Routes({"chat": router.Pool([]), "embed": router.Pool([])}, "chat")
+    assert routes.resolve("/embed/v1/embeddings") == ("embed", "/v1/embeddings")
+    assert routes.resolve("/embed") == ("embed", "/")
+    assert routes.resolve("/embed?a=b") == ("embed", "/?a=b")
+    assert routes.resolve("/v1/messages") == ("chat", "/v1/messages")
+    assert routes.resolve("/embedding/x") == ("chat", "/embedding/x")
+
+
 def test_a_refusing_backend_falls_through_and_is_marked_down(serve):
-    port, pool = start_router(
+    port, routes = start_router(
         serve,
         [
             router.Backend("main", dead_url()),
@@ -110,16 +146,17 @@ def test_a_refusing_backend_falls_through_and_is_marked_down(serve):
     )
     _, data = call(port)
     assert json.loads(data) == {"from": "fallback"}
-    status = {b["name"]: b for b in pool.status()}
+    status = {b["name"]: b for b in routes.pools["chat"].status()}
     assert status["main"]["up"] is False and status["main"]["last_error"]
     assert status["fallback"]["up"] is True
 
 
-def test_a_loading_backend_503_falls_through(serve):
+@pytest.mark.parametrize("busy", [503, 429, 529])
+def test_a_loading_or_busy_backend_falls_through(serve, busy):
     port, _ = start_router(
         serve,
         [
-            router.Backend("main", backend_url(serve, fake_backend("main", status=503))),
+            router.Backend("main", backend_url(serve, fake_backend("main", status=busy))),
             router.Backend("fallback", backend_url(serve, fake_backend("fallback"))),
         ],
     )
@@ -133,7 +170,57 @@ def test_nothing_up_is_a_502_naming_what_was_tried(serve):
     )
     resp, data = call(port)
     body = json.loads(data)
-    assert resp.status == 502 and len(body["tried"]) == 2
+    assert resp.status == 502 and len(body["tried"]) == 2 and body["endpoint"] == "chat"
+
+
+def test_a_cloud_backend_gets_the_real_key_its_model_and_no_rejected_fields(serve):
+    cloud = fake_backend("cloud")
+    claude = router.Backend(
+        "claude",
+        backend_url(serve, cloud) + "/base",
+        provider="anthropic",
+        model="claude-sonnet-5-5",
+        key_env="TEST_KEY",
+        drop_fields=("temperature",),
+    )
+    port, _ = start_router(
+        serve, [router.Backend("main", dead_url()), claude], env={"TEST_KEY": "sk-real"}
+    )
+    body = b'{"model": "chat", "temperature": 0.7, "max_tokens": 5}'
+    resp, _ = call(port, body=body, headers={"x-api-key": "offline"})
+    assert resp.getheader("X-Offline-AI-Backend") == "claude"
+    path, sent = cloud.seen[-1]
+    assert path == "/base/v1/messages"
+    assert json.loads(sent) == {"model": "claude-sonnet-5-5", "max_tokens": 5}
+    headers = cloud.headers_seen[-1]
+    assert headers["x-api-key"] == "sk-real" and headers["anthropic-version"]
+    assert "authorization" not in headers
+    call(port, path="/v1/chat/completions", headers={"Authorization": "Bearer offline"})
+    assert cloud.headers_seen[-1]["authorization"] == "Bearer sk-real"
+    assert "x-api-key" not in cloud.headers_seen[-1]
+
+
+def test_a_cloud_backend_without_its_key_is_skipped_not_marked_down(serve):
+    cloud = fake_backend("cloud")
+    claude = router.Backend("claude", backend_url(serve, cloud), "anthropic", key_env="UNSET")
+    port, routes = start_router(serve, [claude])
+    resp, data = call(port)
+    assert resp.status == 502 and "$UNSET is not set" in json.loads(data)["tried"][0]
+    assert cloud.seen == [] and routes.pools["chat"].status()[0]["up"] is True
+
+
+def test_prepare_and_rewrite_body():
+    local = router.Backend("m", "http://h:1")
+    assert router.prepare(local, "/v1/x", [("a", "b")], b"{}", {}) == ("/v1/x", [("a", "b")], b"{}")
+    openai = router.Backend("o", "https://api.openai.com", "openai", "gpt", "K")
+    path, headers, body = router.prepare(openai, "/v1/chat/completions", [], b'{"model":"chat"}', {"K": "k"})
+    assert headers == [("Authorization", "Bearer k")] and json.loads(body)["model"] == "gpt"
+    with pytest.raises(router.NoKey):
+        router.prepare(openai, "/v1/x", [], b"", {})
+    assert router.rewrite_body(b"not json", "m", ()) == b"not json"
+    assert router.rewrite_body(b"[1]", "m", ()) == b"[1]"
+    assert router.rewrite_body(b'{"a": 1}', "", ()) == b'{"a": 1}'
+    assert json.loads(router.rewrite_body(b'{"a": 1}', "m", ("a",))) == {}
 
 
 def test_server_sent_events_stream_through_chunked(serve):
@@ -147,9 +234,14 @@ def test_server_sent_events_stream_through_chunked(serve):
 
 
 def test_router_status_endpoint(serve):
-    port, _ = start_router(serve, [router.Backend("main", dead_url())])
+    port, _ = start_router(
+        serve, [router.Backend("main", dead_url())], embed=[router.Backend("e", dead_url())]
+    )
     resp, data = call(port, "GET", "/router/status", b"")
-    assert resp.status == 200 and json.loads(data)["backends"][0]["name"] == "main"
+    status = json.loads(data)
+    assert resp.status == 200 and status["default"] == "chat"
+    assert [b["name"] for b in status["backends"]] == ["main", "e"]
+    assert status["endpoints"]["embed"][0]["provider"] == "local"
 
 
 def test_pool_order_retries_a_down_backend_after_the_hold():
@@ -165,8 +257,12 @@ def test_pool_order_retries_a_down_backend_after_the_hold():
     assert b.down_until == 0 and b.last_error == ""
 
 
-def test_backend_host_port_and_forward_headers():
+def test_backend_address_and_forward_headers():
     assert router.Backend("m", "http://100.1.2.3:8080").host_port == ("100.1.2.3", 8080)
+    cloud = router.Backend("c", "https://openrouter.ai/api/", "openrouter")
+    assert cloud.host_port == ("openrouter.ai", 443) and cloud.secure
+    assert cloud.base_path == "/api"
+    assert isinstance(router.connect(cloud), http.client.HTTPSConnection)
     kept = router.forward_headers(
         [
             ("Host", "a"),
@@ -181,19 +277,26 @@ def test_backend_host_port_and_forward_headers():
 
 def test_load_config_and_main_errors(tmp_path):
     cfg = tmp_path / "router.json"
-    cfg.write_text(json.dumps({"port": 9, "backends": [{"name": "m", "url": "http://h:1"}]}))
-    listen, port, backends = router.load_config(cfg)
-    assert (listen, port, backends[0].name) == ("127.0.0.1", 9, "m")
-    cfg.write_text(json.dumps({"backends": []}))
+    chain = [{"name": "c", "url": "https://x", "provider": "openai", "drop_fields": ["top_k"]}]
+    cfg.write_text(json.dumps({"port": 9, "default": "chat", "endpoints": {"chat": chain}}))
+    listen, port, routes = router.load_config(cfg)
+    backend = routes.pools["chat"].backends[0]
+    assert (listen, port, backend.provider, backend.drop_fields) == ("127.0.0.1", 9, "openai", ("top_k",))
+    cfg.write_text(json.dumps({"endpoints": {"chat": []}}))
     with pytest.raises(ValueError, match="no backends"):
+        router.load_config(cfg)
+    cfg.write_text(json.dumps({"default": "x", "endpoints": {"chat": chain}}))
+    with pytest.raises(ValueError, match="default endpoint 'x'"):
         router.load_config(cfg)
     assert router.main(["--config", str(tmp_path / "missing.json")]) == 2
 
 
-def test_make_handler_binds_the_pool():
-    pool = router.Pool([router.Backend("m", "http://h:1")])
-    assert router.make_handler(pool).pool is pool
-    assert issubclass(router.make_handler(pool), router.RouterHandler)
+def test_make_handler_binds_the_routes_and_the_environment():
+    routes = router.Routes({"chat": router.Pool([router.Backend("m", "http://h:1")])}, "chat")
+    handler = router.make_handler(routes, {"K": "v"})
+    assert handler.routes is routes and handler.env == {"K": "v"}
+    assert issubclass(handler, router.RouterHandler)
+    assert router.make_handler(routes).env is router.RouterHandler.env
 
 
 # --- scripts/router.py --------------------------------------------------------------
@@ -216,6 +319,15 @@ def test_build_parser_and_pick_clients(cli, real):
     assert cli.pick_clients(real, []) == ["desktop-ml5f3pj", "alex-pc"]
     with pytest.raises(manifest.ManifestError, match="not a client"):
         cli.pick_clients(real, ["desktop-b9fc8vp"])
+
+
+def test_plan_lines_name_each_endpoint_and_where_a_cloud_key_lives(cli, real):
+    real_with_cloud = router_deploy.router_config(real)
+    real_with_cloud["endpoints"]["chat"].append(router_deploy.backend(real, "claude"))
+    lines = cli.plan_lines(real_with_cloud)
+    assert "  http://127.0.0.1:8090/chat  (also the default)" in lines
+    assert any("-> claude" in ln and "key $ANTHROPIC_API_KEY" in ln for ln in lines)
+    assert "  http://127.0.0.1:8090/embed" in lines
 
 
 class FakeClient:

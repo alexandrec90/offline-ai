@@ -15,7 +15,11 @@ from offline_ai.manifest import ManifestError
 def test_the_committed_models_toml_is_valid():
     m = manifest.load()
     assert m.roles["main"].host == "desktop-ml5f3pj"
-    assert m.fallback_order == ("main", "fallback")
+    assert m.chain("chat") == ("main", "fallback")
+    assert [r.name for r in m.local_chain("autocomplete")] == ["autocomplete"]
+    assert m.providers["claude"].url == "https://api.anthropic.com"
+    assert m.providers["claude"].key_env == "ANTHROPIC_API_KEY"
+    assert "claude" not in m.chain("chat"), "local is the default: a cloud provider is opt-in"
     assert {r.name for r in m.roles_on("desktop-b9fc8vp")} == {"autocomplete", "embed"}
     assert not m.roles_on("alex-pc"), "alex-pc is client only"
     assert m.hosts["desktop-ml5f3pj"].admin_hop == "alex-pc"
@@ -93,12 +97,49 @@ _DELETE = object()
         (["roles", "main", "host"], "ghost", "unknown host 'ghost'"),
         (["roles", "main", "model"], "zip", "not a model artifact"),
         (["roles", "main", "host"], "far-pc", "not stored on 'far-pc'"),
-        (["roles", "fallback_order"], ["main", "nope"], "unknown role 'nope'"),
+        (["endpoints", "chat"], ["main", "nope"], "'nope' is no role or provider"),
+        (["endpoints", "chat"], [], "non-empty list"),
+        (["endpoints"], {"embed": ["main"]}, "endpoints.chat: every client needs it"),
+        (["endpoints", "v1"], ["main"], "not a usable URL path segment"),
+        (["endpoints", "Big Chat"], ["main"], "not a usable URL path segment"),
+        (["roles", "fallback_order"], ["main"], "moved: list the chain as endpoints.chat"),
+        (["roles", "main"], "hub-pc", r"roles\.main: expected a table"),
+        (["providers"], {"c": {"kind": "gemini", "model": "x"}}, "kind 'gemini'"),
+        (["providers"], {"c": {"kind": "anthropic"}}, "missing `model`"),
+        (["providers"], {"c": {"kind": "openai-compatible", "model": "x"}}, "must be https"),
+        (
+            ["providers"],
+            {"c": {"kind": "openai-compatible", "model": "x", "url": "https://h"}},
+            "key_env names no environment variable",
+        ),
+        (["providers"], {"main": {"kind": "openai", "model": "x"}}, "both a role and a provider"),
     ],
 )
 def test_parse_refuses_what_nothing_downstream_could_act_on(path, value, message):
     with pytest.raises(ManifestError, match=message):
         manifest.parse(_mutated(path, value))
+
+
+def test_a_provider_takes_its_presets_and_joins_a_chain():
+    data = manifest_data()
+    data["providers"] = {
+        "cloud": {"kind": "openrouter", "model": "qwen/qwen3-coder", "drop_fields": ["top_k"]},
+        "mine": {
+            "kind": "openai-compatible",
+            "model": "m",
+            "url": "https://llm.example.invalid/",
+            "key_env": "MY_KEY",
+        },
+    }
+    data["endpoints"]["chat"] = ["main", "cloud", "mine"]
+    m = manifest.parse(data)
+    assert m.providers["cloud"] == manifest.Provider(
+        "cloud", "openrouter", "https://openrouter.ai/api", "qwen/qwen3-coder",
+        "OPENROUTER_API_KEY", ("top_k",),
+    )
+    assert m.providers["mine"].url == "https://llm.example.invalid"
+    assert [r.name for r in m.local_chain("chat")] == ["main"]
+    assert m.chain("nothing") == ()
 
 
 def test_two_roles_cannot_share_a_port_on_one_host():
@@ -135,7 +176,7 @@ def test_the_dataclasses_build_directly_and_answer_queries():
         "z", "llama-cpp", "z.zip", 1, "", "https://x/z", ("pc",), build="cpu", version="b1"
     )
     role = manifest.Role("r", "pc", "a", 8080)
-    m = manifest.Manifest(r"C:\s", "", {"pc": host}, {"r": role}, ("r",), (model, zip_))
+    m = manifest.Manifest(r"C:\s", "", {"pc": host}, {"r": role}, {"chat": ("r",)}, (model, zip_))
     assert host.admin_hop == "" and model.subdir == "models" and zip_.subdir == "cache"
     assert m.for_host("pc") == [model, zip_]
     assert m.roles_on("pc") == [role] and m.llama_zips("pc") == [zip_]

@@ -1,8 +1,9 @@
 """Client configs for Claude Code, OpenCode, Aider and Continue, built from models.toml.
 
-Every chat client points at the local failover router (`http://127.0.0.1:8090`), so the
-fallback order lives in one place. Autocomplete and embeddings go straight to their
-servers on b9fc8vp, which have no fallback.
+Every client points at one endpoint of the local router (`http://127.0.0.1:8090/chat`,
+`/autocomplete`, `/embed`) and names the endpoint as its model. No config here holds a
+server address or a model name, so switching the model behind an endpoint, or adding a
+cloud provider to its chain, changes nothing a client reads.
 
 The rendered files are committed under `clients/` (a test fails when they drift from
 this module), and `scripts/clients.py install` puts them on each client PC.
@@ -22,10 +23,13 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from offline_ai import remote
-from offline_ai.manifest import Manifest
+from offline_ai.manifest import CHAT, Manifest
 
 API_KEY = "offline"  # pragma: allowlist secret - llama-server has no key; clients need one
 MAX_OUTPUT = 8192
+CLOUD_CONTEXT = 128_000  # a chat chain of cloud providers only
+AUTOCOMPLETE = "autocomplete"
+EMBED = "embed"
 
 
 @dataclass(frozen=True)
@@ -48,21 +52,28 @@ def router_base(m: Manifest) -> str:
     return f"http://127.0.0.1:{m.router_port}"
 
 
+def endpoint_url(m: Manifest, endpoint: str) -> str:
+    """The one URL a client uses for `endpoint`, whatever model or server is behind it."""
+    return f"{router_base(m)}/{endpoint}"
+
+
 def chat_context(m: Manifest) -> int:
-    """The window every chat server in the fallback chain can hold."""
-    return min(m.roles[name].ctx for name in m.fallback_order)
+    """The window every server in the chat chain can hold. A cloud API holds more."""
+    local = [r.ctx for r in m.local_chain(CHAT)]
+    return min(local) if local else CLOUD_CONTEXT
 
 
 def role_url(m: Manifest, role: str) -> str:
+    """A server's own address: for health checks, never for a client config."""
     r = m.roles[role]
     return f"http://{m.hosts[r.host].tailscale_ip}:{r.port}"
 
 
 def claude_settings(m: Manifest) -> dict[str, Any]:
-    model = m.fallback_order[0]
+    model = CHAT
     return {
         "env": {
-            "ANTHROPIC_BASE_URL": router_base(m),
+            "ANTHROPIC_BASE_URL": endpoint_url(m, CHAT),
             "ANTHROPIC_AUTH_TOKEN": API_KEY,
             "ANTHROPIC_MODEL": model,
             "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
@@ -80,7 +91,7 @@ def claude_settings(m: Manifest) -> dict[str, Any]:
 
 
 def opencode_config(m: Manifest) -> dict[str, Any]:
-    model = m.fallback_order[0]
+    model = CHAT
     return {
         "$schema": "https://opencode.ai/config.json",
         "autoupdate": False,
@@ -89,10 +100,10 @@ def opencode_config(m: Manifest) -> dict[str, Any]:
             "offline": {
                 "npm": "@ai-sdk/openai-compatible",
                 "name": "Offline (local router)",
-                "options": {"baseURL": router_base(m) + "/v1", "apiKey": API_KEY},
+                "options": {"baseURL": endpoint_url(m, CHAT) + "/v1", "apiKey": API_KEY},
                 "models": {
                     model: {
-                        "name": "Local coder (main, else fallback)",
+                        "name": "Coder (the chat endpoint's first healthy server)",
                         "tool_call": True,
                         "limit": {"context": chat_context(m), "output": MAX_OUTPUT},
                     }
@@ -105,11 +116,11 @@ def opencode_config(m: Manifest) -> dict[str, Any]:
 
 
 def aider_conf(m: Manifest) -> dict[str, Any]:
-    model = f"openai/{m.fallback_order[0]}"
+    model = f"openai/{CHAT}"
     return {
         "model": model,
         "weak-model": model,
-        "openai-api-base": router_base(m) + "/v1",
+        "openai-api-base": endpoint_url(m, CHAT) + "/v1",
         "openai-api-key": API_KEY,
         "check-update": False,
         "analytics-disable": True,
@@ -120,7 +131,7 @@ def aider_conf(m: Manifest) -> dict[str, Any]:
 
 def aider_metadata(m: Manifest) -> dict[str, Any]:
     return {
-        f"openai/{m.fallback_order[0]}": {
+        f"openai/{CHAT}": {
             "max_input_tokens": chat_context(m),
             "max_output_tokens": MAX_OUTPUT,
             "input_cost_per_token": 0,
@@ -134,32 +145,32 @@ def aider_metadata(m: Manifest) -> dict[str, Any]:
 def continue_config(m: Manifest) -> dict[str, Any]:
     models: list[dict[str, Any]] = [
         {
-            "name": "Local coder (router)",
+            "name": "Coder (router)",
             "provider": "openai",
-            "model": m.fallback_order[0],
-            "apiBase": router_base(m) + "/v1",
+            "model": CHAT,
+            "apiBase": endpoint_url(m, CHAT) + "/v1",
             "apiKey": API_KEY,
             "roles": ["chat", "edit", "apply"],
             "defaultCompletionOptions": {"contextLength": chat_context(m), "maxTokens": MAX_OUTPUT},
         }
     ]
-    if "autocomplete" in m.roles:
+    if AUTOCOMPLETE in m.endpoints:
         models.append(
             {
                 "name": "Autocomplete",
                 "provider": "llama.cpp",
-                "model": m.roles["autocomplete"].model,
-                "apiBase": role_url(m, "autocomplete"),
+                "model": AUTOCOMPLETE,
+                "apiBase": endpoint_url(m, AUTOCOMPLETE),
                 "roles": ["autocomplete"],
             }
         )
-    if "embed" in m.roles:
+    if EMBED in m.endpoints:
         models.append(
             {
                 "name": "Embeddings",
                 "provider": "openai",
-                "model": "embed",
-                "apiBase": role_url(m, "embed") + "/v1",
+                "model": EMBED,
+                "apiBase": endpoint_url(m, EMBED) + "/v1",
                 "apiKey": API_KEY,
                 "roles": ["embed"],
             }

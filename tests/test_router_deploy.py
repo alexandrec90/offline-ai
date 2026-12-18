@@ -16,20 +16,37 @@ def real():
     return manifest.load()
 
 
-def test_router_config_lists_backends_in_fallback_order(real):
+def test_router_config_has_each_endpoints_chain_in_order(real):
     cfg = router_deploy.router_config(real)
-    assert cfg["listen"] == "127.0.0.1" and cfg["port"] == 8090
-    assert cfg["backends"] == [
-        {"name": "main", "url": "http://100.100.229.119:8082"},
-        {"name": "fallback", "url": "http://100.85.216.78:8081"},
+    assert cfg["listen"] == "127.0.0.1" and cfg["port"] == 8090 and cfg["default"] == "chat"
+    assert cfg["endpoints"]["chat"] == [
+        {"name": "main", "url": "http://100.100.229.119:8082", "provider": "local"},
+        {"name": "fallback", "url": "http://100.85.216.78:8081", "provider": "local"},
     ]
+    assert [b["name"] for b in cfg["endpoints"]["autocomplete"]] == ["autocomplete"]
+    assert [b["name"] for b in cfg["endpoints"]["embed"]] == ["embed"]
+
+
+def test_a_cloud_backend_carries_the_name_of_its_key_never_a_key(real, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-must-not-leak")
+    b = router_deploy.backend(real, "claude")
+    assert b == {
+        "name": "claude",
+        "url": "https://api.anthropic.com",
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "key_env": "ANTHROPIC_API_KEY",
+        "drop_fields": ["temperature", "top_p", "top_k"],
+    }
+    assert "sk-must-not-leak" not in str(router_deploy.router_config(real))
 
 
 def test_copy_local_writes_a_config_the_router_loads(real, tmp_path):
     written = router_deploy.copy_local(real, tmp_path / "run")
     assert [p.name for p in written] == ["router.py", "router.json"]
-    listen, port, backends = router.load_config(tmp_path / "run" / "router.json")
-    assert (listen, port, [b.name for b in backends]) == ("127.0.0.1", 8090, ["main", "fallback"])
+    listen, port, routes = router.load_config(tmp_path / "run" / "router.json")
+    chat = [b.name for b in routes.pools["chat"].backends]
+    assert (listen, port, chat, routes.default) == ("127.0.0.1", 8090, ["main", "fallback"], "chat")
     assert "Self-contained on purpose" in (tmp_path / "run" / "router.py").read_text(
         encoding="utf-8"
     )

@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from offline_ai import clients, remote, router_deploy, serve
-from offline_ai.manifest import Manifest, Role, remote_path
+from offline_ai.manifest import CHAT, Manifest, Role, remote_path
 
 OK = "ok"
 FAIL = "fail"
@@ -195,7 +195,7 @@ def check_servers(
         )
         results.append(health)
         states[role.name] = health.state
-        if health.state != OK or role.name not in m.fallback_order:
+        if health.state != OK or role.name not in m.chain(CHAT):
             continue
         for path in (CHAT_PATH, MESSAGES_PATH):
             check = partial(check_chat, m, role, path, http_call)
@@ -220,8 +220,8 @@ def check_router(m: Manifest, run_dir: Path, http_call: Http = request) -> Resul
 def check_routing(m: Manifest, states: Mapping[str, str], http_call: Http = request) -> Result:
     """One prompt through the router, whichever chat server ends up answering it."""
     name = f"router {CHAT_PATH}"
-    reply = ask(router_deploy.router_url(m), CHAT_PATH, m.fallback_order[0], http_call)
-    if reply.status == 502 and all(states.get(r) == NOT_YET for r in m.fallback_order):
+    reply = ask(clients.endpoint_url(m, CHAT), CHAT_PATH, CHAT, http_call)
+    if reply.status == 502 and all(states.get(r.name) == NOT_YET for r in m.local_chain(CHAT)):
         return Result(name, NOT_YET, "no chat server is installed for it to reach")
     return judge_answer(name, CHAT_PATH, reply)
 

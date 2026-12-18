@@ -371,12 +371,11 @@ def _toml(data: dict) -> str:
     for name, host in data["hosts"].items():
         lines.append(f"[hosts.{name}]")
         lines += [f"{k} = {val(v)}" for k, v in host.items()]
-    lines.append("[roles]")
-    lines.append(f"fallback_order = {val(data['roles']['fallback_order'])}")
+    lines.append("[endpoints]")
+    lines += [f"{k} = {val(v)}" for k, v in data["endpoints"].items()]
     for name, role in data["roles"].items():
-        if isinstance(role, dict):
-            lines.append(f"[roles.{name}]")
-            lines += [f"{k} = {val(v)}" for k, v in role.items()]
+        lines.append(f"[roles.{name}]")
+        lines += [f"{k} = {val(v)}" for k, v in role.items()]
     for art in data["artifact"]:
         lines.append("[[artifact]]")
         lines += [f"{k} = {val(v)}" for k, v in art.items()]

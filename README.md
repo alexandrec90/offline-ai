@@ -17,8 +17,8 @@ window, and pauses while D2R runs.
 | desktop-b9fc8vp | i7-6700, 16 GB, no GPU | `autocomplete` + `embed` | Qwen2.5-Coder-1.5B Q8_0 (FIM), Qwen3-Embedding-0.6B Q8_0 |
 | alex-pc | i5-1335U, 8 GB | client only | none |
 
-No model is split across machines. Clients try `main`, then `fallback`
-(`[roles] fallback_order`). Optional alternates for `main` are in the manifest too, but
+No model is split across machines. Chat clients get `main`, then `fallback`
+(`[endpoints] chat`). Optional alternates for `main` are in the manifest too, but
 are not fetched unless asked: gpt-oss-20b MXFP4 (12.1 GB) and Qwen3.6-35B-A3B UD-Q3_K_S
 (15.4 GB). Qwen4-35B-A3B (December 2026) was checked and left out: its smallest quant
 plus its engram table is about 23 GB, beyond 16 GB RAM + 8 GB VRAM.
@@ -138,11 +138,31 @@ mirror, docs and installers live on the hub only.
 | autocomplete | http://100.76.121.58:8012 | FIM, `/infill` |
 | embed | http://100.76.121.58:8013 | `/v1/embeddings` |
 
-**Clients use one URL: `http://127.0.0.1:8090`**, the failover router on each client
-PC (ML5F3PJ, alex-pc; `[clients]` in `models.toml`). It sends each request to `main`,
-or to `fallback` when `main` refuses, times out or is still loading (503), and holds a
-failed server off for 15 s. It streams responses through and reports itself at
-`/router/status`. It runs from a logon task with `pythonw`: `python scripts/router.py install`.
+**Clients use one URL per endpoint, never a server's**: the failover router on each
+client PC (ML5F3PJ, alex-pc; `[clients]` in `models.toml`) serves
+
+| Endpoint | URL | Chain (`[endpoints]`) |
+| --- | --- | --- |
+| chat | `http://127.0.0.1:8090/chat` (OpenAI `/chat/v1/...`, Anthropic `/chat/v1/messages`) | `main`, then `fallback` |
+| autocomplete | `http://127.0.0.1:8090/autocomplete` | `autocomplete` |
+| embed | `http://127.0.0.1:8090/embed/v1` | `embed` |
+
+A request goes to the first server in its chain that answers; one that refuses, times
+out, is still loading (503) or is busy (429/529) is held off for 15 s. A path naming no
+endpoint goes to `chat`. Responses stream through, and `/router/status` shows every
+backend. It runs from a logon task with `pythonw`: `python scripts/router.py install`.
+
+**Switching a model or a server is a `models.toml` edit and a reinstall of the router,
+never a client change:** clients send the endpoint's name (`chat`) as their model.
+
+**Cloud, when online and wanted.** `[providers.*]` names cloud APIs (Anthropic, OpenAI,
+OpenRouter, any OpenAI-compatible URL). Add one to a chain, such as
+`chat = ["main", "fallback", "claude"]`, and set its key in the client PC's user
+environment (`setx ANTHROPIC_API_KEY ...`, then log off and on so the router's logon
+task sees it). The router puts the key, the provider's model name and its URL in place
+of the client's, and drops fields the provider rejects (`drop_fields`). Without the
+key that backend is skipped, so local stays the default and nothing needs the internet.
+Only the variable's *name* is ever written to a file.
 
 Each server speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthropic API
 (`/v1/messages`), and serves a web chat UI at its root. Logs:
@@ -152,8 +172,8 @@ Each server speaks llama-server's OpenAI API (`/v1/chat/completions`) and Anthro
 ## Coding clients
 
 `clients/` holds each tool's config, generated from `models.toml`
-(`python scripts/clients.py render`; a test fails when they drift). Chat goes through
-the router; autocomplete and embeddings go straight to b9fc8vp.
+(`python scripts/clients.py render`; a test fails when they drift). Each holds only
+router endpoint URLs and endpoint names: no server address, no model name.
 
 | Tool | File | Where it goes |
 | --- | --- | --- |
