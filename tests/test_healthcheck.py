@@ -116,6 +116,18 @@ def test_a_silent_server_is_explained(real, reply, state, words):
     assert got.state == state and words in got.detail
 
 
+def test_a_silent_external_server_is_not_probed_for_our_files(real):
+    from dataclasses import replace
+
+    ollama = replace(real.roles["fallback"], engine="external", model="qwen2.5-coder:7b")
+
+    def runner(argv, timeout):
+        raise AssertionError("an external engine's PC has none of our files to look for")
+
+    got = healthcheck.why_silent(real, ollama, "gpu-desktop", OSError("refused"), runner)
+    assert got.state == FAIL and "its own app on laptop" in got.detail
+
+
 def test_this_pc_is_probed_without_ssh_and_another_with_it(real):
     calls = []
 

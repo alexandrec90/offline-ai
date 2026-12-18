@@ -63,7 +63,7 @@ def collect(
     rows: list[tuple[str, Check]] = []
     root = manifest.store_root(m)
     if args.hub:
-        arts = [a for a in m.artifacts if args.include_optional or not a.optional]
+        arts = [a for a in m.artifacts if args.include_optional or not m.is_optional(a)]
         rows += [("hub", c) for c in verify.check_local(arts, root, args.rehash)]
         return rows
     for host in targets(m, args, here):

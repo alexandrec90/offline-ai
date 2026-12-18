@@ -165,6 +165,21 @@ backend. It runs from a logon task with `pythonw`: `python scripts/router.py ins
 **Switching a model or a server is a `models.toml` edit and a reinstall of the router,
 never a client change:** clients send the endpoint's name (`chat`) as their model.
 
+**A model carries how it runs; a role only where.** A model's `[[artifact]]` holds its
+window (`ctx`), GPU placement (`gpu_layers`, `n_cpu_moe`, else `--fit` decides), a
+llama.cpp built-in `chat_template` when the GGUF's own is wrong, and its recommended
+sampling (`args`). A role holds the host, port, threads, priority, VRAM margin and its
+job's flags. So pointing `main` at another model is the one line `model = "gpt-oss-20b"`,
+then `python scripts/serve.py register --role main` (and `fetch.py`, which now fetches
+that model although it is marked optional). A role's own `ctx` overrides the model's.
+
+**Engines.** A role runs under `engine = "llama.cpp"` (the default), which `serve.py`
+installs and launches. `engine = "external"` is a server another app keeps, such as
+Ollama, LM Studio or vLLM, on that host's port: `model` is that app's name for the
+model, which the router puts in each request. `serve.py` leaves such a role alone, and
+the router and `healthcheck.py` use it like any other. Another launched runtime is a
+new engine value in `offline_ai/serve.py`.
+
 **Cloud, when online and wanted.** `[providers.*]` names cloud APIs (Anthropic, OpenAI,
 OpenRouter, any OpenAI-compatible URL). Add one to a chain, such as
 `chat = ["main", "fallback", "claude"]`, and set its key in the client PC's user

@@ -75,6 +75,13 @@ def test_select_by_host_dedupes_and_skips_optional(small_manifest):
     assert ids == ["m1", "alt", "zip"]
 
 
+def test_select_fetches_an_optional_model_once_a_role_runs_it():
+    data = manifest_data()
+    data["roles"]["main"]["model"] = "alt"
+    ids = [a.id for a in fetch.select(manifest.parse(data), ["hub-pc"])]
+    assert ids == ["m1", "alt", "zip"]
+
+
 def test_select_by_id_and_unknown_id(small_manifest):
     assert [a.id for a in fetch.select(small_manifest, [], ["alt"])] == ["alt"]
     with pytest.raises(fetch.FetchError, match="unknown artifact"):

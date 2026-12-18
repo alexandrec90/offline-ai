@@ -1,5 +1,9 @@
 """Install llama.cpp from the cached zip and run one llama-server per role, per host.
 
+The engine is a role's `engine`. `llama.cpp` is the one this module launches; another
+runtime is added as another engine value with its own `server_args`-style builder and a
+branch in `launched`. `external` covers a server some other app already runs.
+
 Everything here builds PowerShell that `offline_ai.remote` runs on the host over SSH,
 so a host needs no Python. Per role it installs:
 
@@ -18,7 +22,7 @@ from collections.abc import Sequence
 from pathlib import PureWindowsPath
 
 from offline_ai import remote
-from offline_ai.manifest import Manifest, Role, remote_path
+from offline_ai.manifest import LLAMA_CPP, Artifact, Manifest, Role, remote_path
 
 TASK_PREFIX = "offline-ai-"
 TAILSCALE_RANGE = "100.64.0.0/10"
@@ -36,12 +40,38 @@ def server_exe(manifest: Manifest, host: str) -> str:
     return str(PureWindowsPath(install_dir(manifest, host)) / "llama-server.exe")
 
 
+def launched(role: Role) -> bool:
+    """Whether this module installs and runs the role's server. An `external` role is
+    served by an app that keeps its own (Ollama, LM Studio, vLLM...): the router and the
+    health check still reach it, but nothing here touches it."""
+    return role.engine == LLAMA_CPP
+
+
+def placement_args(model: Artifact, role: Role, build: str) -> list[str]:
+    """Where the layers go. The model's own placement wins; else `--fit`, by default on,
+    fills the GPU up to the role's margin."""
+    if build != "cuda":
+        return ["--n-gpu-layers", "0"]
+    args: list[str] = []
+    if model.gpu_layers:
+        args += ["--n-gpu-layers", model.gpu_layers]
+    if model.n_cpu_moe:
+        args += ["--n-cpu-moe", str(model.n_cpu_moe)]
+    if role.fit_target_mib and not args:
+        args += ["--fit-target", str(role.fit_target_mib)]
+    return args
+
+
 def server_args(manifest: Manifest, role: Role) -> list[str]:
+    """llama-server's flags: the role's placement and job, the model's own settings.
+    The role's `args` come last, so a job flag overrides the model's on that one server."""
+    if not launched(role):
+        raise ValueError(f"roles.{role.name}: engine {role.engine!r} is not launched here")
     host = manifest.hosts[role.host]
-    model = remote_path(manifest, manifest.artifact(role.model))
+    model = manifest.artifact(role.model)
     args = [
         "--model",
-        model,
+        remote_path(manifest, model),
         "--alias",
         role.name,
         "--host",
@@ -49,16 +79,14 @@ def server_args(manifest: Manifest, role: Role) -> list[str]:
         "--port",
         str(role.port),
         "--ctx-size",
-        str(role.ctx),
+        str(manifest.ctx_of(role)),
         "--threads",
         str(role.threads or host.threads),
     ]
-    if host.build == "cuda":
-        if role.fit_target_mib:
-            args += ["--fit-target", str(role.fit_target_mib)]
-    else:
-        args += ["--n-gpu-layers", "0"]
-    return args + list(role.args)
+    args += placement_args(model, role, host.build)
+    if model.chat_template:
+        args += ["--chat-template", model.chat_template]
+    return args + list(model.args) + list(role.args)
 
 
 def command_line(args: Sequence[str]) -> str:

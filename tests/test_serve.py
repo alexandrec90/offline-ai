@@ -27,6 +27,7 @@ def test_main_binds_tailscale_and_lets_fit_place_layers(real):
     assert "--host 100.64.0.1 --port 8082" in joined
     assert "--fit-target 1536" in joined and "--n-gpu-layers" not in joined
     assert "--ctx-size 32768" in joined and "--threads 6" in joined
+    assert "--temp 0.7" in joined  # the model's sampling, from its [[artifact]]
     assert args[args.index("--model") + 1] == (
         r"C:\offline-ai\models\Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf"
     )
@@ -161,8 +162,76 @@ def test_manifest_refuses_mixed_llama_versions():
 
 def test_role_defaults_and_llama_zips(small_manifest):
     role = small_manifest.roles["main"]
-    assert (role.ctx, role.threads, role.priority, role.yield_to) == (8192, 0, "Normal", ())
+    assert (role.ctx, role.threads, role.priority, role.yield_to) == (0, 0, "Normal", ())
+    assert role.engine == manifest.LLAMA_CPP and serve.launched(role)
+    assert small_manifest.ctx_of(role) == manifest.DEFAULT_CTX
     assert [z.id for z in small_manifest.llama_zips("hub-pc")] == ["zip"]
+
+
+def test_the_model_brings_its_own_window_template_and_sampling_and_the_role_has_the_last_word():
+    data = manifest_data()
+    data["artifact"][0].update(ctx=16384, chat_template="chatml", args=["--temp", "0.2"])
+    data["roles"]["main"]["args"] = ["--temp", "0.9"]
+    m = manifest.parse(data)
+    args = serve.server_args(m, m.roles["main"])
+    assert args[args.index("--ctx-size") + 1] == "16384"
+    assert args[args.index("--chat-template") + 1] == "chatml"
+    assert args[-4:] == ["--temp", "0.2", "--temp", "0.9"]  # llama.cpp keeps the last
+    data["roles"]["main"]["ctx"] = 4096
+    m = manifest.parse(data)
+    assert "4096" in serve.server_args(m, m.roles["main"])
+
+
+def test_switching_a_role_to_another_model_is_one_line():
+    data = manifest_data()
+    m = manifest.parse(data)
+    data["roles"]["main"]["model"] = "alt"
+    switched = manifest.parse(data)
+    args = serve.server_args(switched, switched.roles["main"])
+    assert args[args.index("--model") + 1].endswith("alt.gguf")
+    assert switched.is_optional(switched.artifact("alt")) is False  # now it gets fetched
+    assert m.is_optional(m.artifact("alt")) is True
+
+
+@pytest.mark.parametrize(
+    ("layers", "moe", "fit", "want"),
+    [
+        ("", 0, 1536, ["--fit-target", "1536"]),
+        ("", 0, 0, []),
+        ("all", 0, 1536, ["--n-gpu-layers", "all"]),
+        ("", 30, 1536, ["--n-cpu-moe", "30"]),
+        ("99", 12, 0, ["--n-gpu-layers", "99", "--n-cpu-moe", "12"]),
+    ],
+)
+def test_placement_on_a_gpu_is_the_models_else_fit_fills_it(layers, moe, fit, want):
+    model = manifest.Artifact("m", "model", "m.gguf", 1, "", "https://x", ("h",), gpu_layers=layers, n_cpu_moe=moe)
+    role = manifest.Role("r", "h", "m", 8000, fit_target_mib=fit)
+    assert serve.placement_args(model, role, "cuda") == want
+
+
+def test_placement_on_a_cpu_host_is_always_no_layers():
+    model = manifest.Artifact("m", "model", "m.gguf", 1, "", "https://x", ("h",), gpu_layers="all", n_cpu_moe=4)
+    role = manifest.Role("r", "h", "m", 8000, fit_target_mib=1536)
+    assert serve.placement_args(model, role, "cpu") == ["--n-gpu-layers", "0"]
+
+
+def _with_external() -> manifest.Manifest:
+    data = manifest_data()
+    data["roles"]["ollama"] = {"engine": "external", "host": "far-pc", "model": "qwen2.5-coder:7b", "port": 11434}
+    data["endpoints"]["chat"] = ["main", "ollama"]
+    return manifest.parse(data)
+
+
+def test_an_external_engine_is_never_launched_here(cli):
+    m = _with_external()
+    role = m.roles["ollama"]
+    assert not serve.launched(role)
+    with pytest.raises(ValueError, match="not launched here"):
+        serve.server_args(m, role)
+    assert [r.name for r in cli.pick_roles(m, [], [])] == ["main"]
+    assert cli.pick_roles(m, [], ["far-pc"]) == []
+    with pytest.raises(manifest.ManifestError, match="own app"):
+        cli.pick_roles(m, ["ollama"], [])
 
 
 # --- scripts/serve.py ---------------------------------------------------------------

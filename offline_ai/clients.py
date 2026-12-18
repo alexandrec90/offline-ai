@@ -59,7 +59,7 @@ def endpoint_url(m: Manifest, endpoint: str) -> str:
 
 def chat_context(m: Manifest) -> int:
     """The window every server in the chat chain can hold. A cloud API holds more."""
-    local = [r.ctx for r in m.local_chain(CHAT)]
+    local = [m.ctx_of(r) for r in m.local_chain(CHAT)]
     return min(local) if local else CLOUD_CONTEXT
 
 

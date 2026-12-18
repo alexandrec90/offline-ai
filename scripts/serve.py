@@ -52,10 +52,12 @@ def pick_roles(m: manifest.Manifest, roles: list[str], hosts: list[str]) -> list
     unknown = [r for r in roles if r not in m.roles] + [h for h in hosts if h not in m.hosts]
     if unknown:
         raise manifest.ManifestError(f"unknown role or host: {', '.join(unknown)}")
+    if external := [r for r in roles if not serve.launched(m.roles[r])]:
+        raise manifest.ManifestError(f"run by their own app, not by serve.py: {', '.join(external)}")
     return [
         r
         for r in m.roles.values()
-        if (not roles or r.name in roles) and (not hosts or r.host in hosts)
+        if serve.launched(r) and (not roles or r.name in roles) and (not hosts or r.host in hosts)
     ]
 
 

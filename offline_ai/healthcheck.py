@@ -102,6 +102,8 @@ def why_silent(
 ) -> Result:
     """A server that does not answer: never installed, stopped for a game, or broken."""
     name = f"{role.name} /health"
+    if not serve.launched(role):
+        return Result(name, FAIL, f"{error}; its own app on {role.host} serves it, not offline-ai")
     rt = remote.Here() if role.host == here else remote.route(m, role.host, here)
     try:
         found = remote.run_ps(rt, probe_script(m, role), SSH_TIMEOUT, runner)
