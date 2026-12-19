@@ -1,4 +1,0 @@
-# The Claude Code profile now declares the chat window (CLAUDE_CODE_MAX_CONTEXT_TOKENS).
-# The copies the PCs use are refreshed only by an install; results go to logs/clients.json.
-when = "merged"
-run = "python scripts/clients.py install"
