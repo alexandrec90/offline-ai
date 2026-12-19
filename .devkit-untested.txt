@@ -11,6 +11,7 @@ scripts/e2e.py::pytest_argv
 scripts/e2e.py::pytest_id
 scripts/e2e.py::run_env
 scripts/e2e.py::split_args
+scripts/e2e.py::unreported
 scripts/e2e.py::verdict
 scripts/hooks/codex-session-start.py::git_path
 scripts/hooks/enforce-capped-bash.py::block_message
