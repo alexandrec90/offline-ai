@@ -208,10 +208,23 @@ def main(
     print(_printable(done.stdout or ""), end="", flush=True)
     print(_printable(done.stderr or ""), end="", file=sys.stderr, flush=True)
     code, lines = verdict(done.returncode, cases(REPORT), bool(env.get(ENV_FLAG)), marker)
-    for line in lines:
+    for line in [*unreported(REPORT, done), *lines]:
         print(_printable(line), flush=True)
-    print(f"e2e: report in {REPORT.relative_to(REPO_ROOT).as_posix()}", flush=True)
+    if REPORT.is_file():
+        print(f"e2e: report in {REPORT.relative_to(REPO_ROOT).as_posix()}", flush=True)
     return code
+
+
+def unreported(report: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
+    """The line saying the run never reached pytest's report, when it did not: the command
+    and its exit code, so a run that printed nothing is not read as an empty tier. A run
+    in a fresh photolab tree said only "no local test executed" and pointed at a report
+    that did not exist (598a3a8b)."""
+    if report.is_file():
+        return []
+    said = "" if (done.stdout or done.stderr or "").strip() else ", and printed nothing"
+    command = " ".join(str(arg) for arg in done.args)
+    return [f"e2e: no report was written: `{command}` exited {done.returncode}{said}"]
 
 
 if __name__ == "__main__":
