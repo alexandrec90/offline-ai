@@ -266,6 +266,8 @@ def test_placeholder_speaks_the_anthropic_messages_api():
         "message_stop",
     ]
     assert router.PLACEHOLDER_TEXT in body.decode()
+    first = json.loads(body.decode().split("\n")[1][len("data: ") :])["message"]
+    assert (first["content"], first["stop_reason"], first["role"]) == ([], None, "assistant")
     _, _, body = router.placeholder_reply("/v1/messages/count_tokens", b'{"messages": "abcdefgh"}')
     assert json.loads(body)["input_tokens"] > 0
 
