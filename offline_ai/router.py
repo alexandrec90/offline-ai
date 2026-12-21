@@ -255,7 +255,7 @@ def _anthropic_reply(model: str, stream: bool) -> tuple[str, bytes]:
     }
     if not stream:
         return "application/json", json.dumps(message).encode("utf-8")
-    start = dict(message, content=[], stop_reason=None)
+    start: dict[str, Any] = {**message, "content": [], "stop_reason": None}
     return "text/event-stream", _sse(
         [
             ("message_start", {"type": "message_start", "message": start}),
