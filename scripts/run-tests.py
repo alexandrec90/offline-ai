@@ -140,7 +140,8 @@ def filter_output(raw: str) -> str:
             in_durations = bool(DURATIONS_BANNER.search(line))
         if in_durations:
             continue
-        if "=== FAILURES ===" in line or "= FAILURES =" in line:
+        # ERRORS holds what a test file that would not import raised (2619186f).
+        if "= ERRORS =" in line or "= FAILURES =" in line:
             in_failures = True
         if "= short test summary info =" in line:
             in_failures = True
@@ -569,10 +570,10 @@ def rerun_in_tree_venv(module: str, argv: list[str] | None) -> int | None:
     """This run's exit code under the tree's `.venv`, or None to carry on here.
 
     `python scripts/run-tests.py` from a fresh `claude --worktree` tree runs an
-    interpreter with no pytest and a tree with no `.venv`. The vendored
-    `scripts/hooks/toolchain.py` provisions it with this project's own install command
-    and runs this script again inside it; where this interpreter already has `module`,
-    or the vendored copy predates that, nothing changes.
+    interpreter with no pytest, or a pytest without this project's packages, and a tree
+    with no `.venv`. The vendored `scripts/hooks/toolchain.py` provisions it with this
+    project's own install command and runs this script again inside it; its
+    `rerun_target` says when this interpreter is kept.
 
     Imported by name at run time, not by an `import` statement, as `lint-all.py` does:
     the vendored tree is on no mypy search path here, so a run naming this file reported

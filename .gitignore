@@ -21,6 +21,8 @@ htmlcov/
 # Secrets and local environment. `.env.example` IS committed; `.env` never is —
 # it carries this checkout's ports and credentials.
 .env
+.env.*
+!.env.example
 .env.local
 # This PC's hostnames, Tailscale addresses and SSH targets; `hosts.example.toml` IS committed.
 hosts.local.toml

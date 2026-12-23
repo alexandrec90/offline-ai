@@ -489,9 +489,8 @@ def rerun_in_tree_venv(module: str, argv: list[str] | None) -> int | None:
     Without it, a fresh `claude --worktree` tree with no `.venv` lints *clean*: every
     tool is `-m` under an interpreter that lacks it, so `_missing_module` skips them
     all. The vendored `scripts/hooks/toolchain.py` provisions the tree with this
-    project's own install command and runs this script again inside it; where this
-    interpreter already has `module`, or the vendored copy predates that, nothing
-    changes.
+    project's own install command and runs this script again inside it; its
+    `rerun_target` says when this interpreter is kept.
 
     Imported by name at run time, not by an `import` statement: the vendored tree is on
     no mypy search path here, so a run naming this file reported `import-not-found` on
