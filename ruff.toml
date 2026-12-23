@@ -44,6 +44,9 @@ ignore = ["E101", "E401", "E501", "E701", "E702", "E703", "E731", "E741", "E742"
 unfixable = ["RUF100"]
 
 [lint.per-file-ignores]
+# A check's measure script (`checks/<id>.py`, `.claude/rules/local-e2e.md`) reads the
+# real machine by shelling out to `ssh`, `git` or this project's CLI: the same allowances.
+"checks/**/*.py" = ["S603", "S607", "S310"]
 # CLI / diagnostic tooling: these scripts orchestrate trusted
 # first-party tools (git, ruff, docker) via subprocess, so the bandit
 # subprocess/partial-path/urlopen warnings (S603/S607/S310) are expected.
