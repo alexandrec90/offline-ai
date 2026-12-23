@@ -60,7 +60,7 @@ scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
   distribute.py          dry run by default; --go copies what each PC lacks
-  serve.py               plan | install | register | start | stop | status | remove
+  serve.py               plan | install | register | wait | start | stop | status | remove
   router.py              plan | install | status (the router on each client PC)
   mirror_*.py            pip, npm, git, docs, installers: dry run by default; --go fetches
   healthcheck.py         every installed piece: ok, fail or not-yet-installed; works unplugged
@@ -91,6 +91,7 @@ python scripts/distribute.py --go           # LAN only: each PC gets its files f
 python scripts/verify.py --all-hosts        # every PC holds its own files
 python scripts/serve.py install             # unzip llama.cpp b13269 on each serving PC
 python scripts/serve.py register            # SYSTEM task per role, firewall to Tailscale only
+python scripts/serve.py wait                # returns once every model has loaded (minutes)
 python scripts/serve.py status
 ```
 

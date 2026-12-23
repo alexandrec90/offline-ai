@@ -75,7 +75,8 @@ Each role should say `"listening": true`. If one does not, and D2R is not runnin
 python scripts/serve.py start --role main
 ```
 
-A server starts by itself when its PC boots, and needs a minute or more to load its model.
+A server starts by itself when its PC boots, and needs a few minutes to load its model:
+`python scripts/serve.py wait --role main` returns once it has, or says why it did not.
 If it keeps stopping, read `C:\offline-ai\logs\<role>.log` on its PC.
 
 If the thin laptop is off, `main` shows an SSH error here even when it is fine, because
