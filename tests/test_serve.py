@@ -9,7 +9,7 @@ from dataclasses import replace
 import pytest
 from conftest import load_script, manifest_data
 
-from offline_ai import manifest, remote, serve
+from offline_ai import healthcheck, manifest, remote, serve
 
 
 @pytest.fixture(scope="module")
@@ -255,7 +255,7 @@ def cli(tmp_path, monkeypatch):
 
 def test_build_parser_defaults_to_plan_and_knows_every_action(cli):
     assert cli.build_parser().parse_args([]).action == "plan"
-    for action in ("install", "register", *serve.ACTIONS):
+    for action in ("install", "register", "wait", *serve.ACTIONS):
         assert cli.build_parser().parse_args([action]).action == action
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["explode"])
@@ -330,6 +330,114 @@ def test_main_action_reports_failures(cli, monkeypatch):
     assert cli.main(["start", "--role", "main"]) == 1
     log = json.loads(cli.LOG.read_text(encoding="utf-8"))
     assert log["ok"] is False and log["action"] == "start"
+
+
+LOADING = healthcheck.Reply(503, b'{"error": {"message": "Loading model"}}')
+LOADED = healthcheck.Reply(200, b'{"status": "ok"}')
+
+
+class Clock:
+    """`time`, as `scripts/serve.py` uses it, passing only while something sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(cli, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(cli, "time", clock)
+    return clock
+
+
+def _never_ssh(argv, timeout):
+    raise AssertionError(f"asked over SSH: {argv}")
+
+
+def _probe(**facts):
+    return lambda argv, timeout: (0, remote.MARKER + json.dumps(facts))
+
+
+def test_is_ready_only_when_llama_server_says_so(cli, real):
+    main = real.roles["main"]
+    asked = []
+
+    def answers(reply):
+        def http(url, payload, timeout):
+            asked.append(url)
+            return reply
+
+        return http
+
+    def refused(url, payload, timeout):
+        raise OSError("refused")
+
+    assert cli.is_ready(real, main, answers(LOADED))
+    assert asked == ["http://100.64.0.1:8082/health"]
+    assert not cli.is_ready(real, main, answers(LOADING))
+    assert not cli.is_ready(real, main, answers(healthcheck.Reply(200, b"<html>")))
+    assert not cli.is_ready(real, main, refused)
+
+
+def test_wait_returns_once_the_model_has_loaded(cli, real, clock):
+    def http(url, payload, timeout):
+        return LOADED if clock.now >= 195 else LOADING
+
+    results = cli.wait_ready(real, [real.roles["main"]], None, http, _never_ssh)
+    assert results == [{"target": "main", "host": "gpu-desktop", "result": {"ready": True}}]
+    assert clock.now == 195
+
+
+def test_wait_gives_up_at_its_limit_and_says_why(cli, real, clock):
+    results = cli.wait_ready(real, [real.roles["main"]], None, lambda *a: LOADING, _never_ssh)
+    assert clock.now == cli.WAIT_LIMIT
+    assert "still loading" in cli.failed(results)[0]["result"]["error"]
+
+
+def test_wait_does_not_wait_for_a_server_never_installed(cli, real, clock):
+    def refused(url, payload, timeout):
+        raise OSError("refused")
+
+    probe = _probe(missing=[r"C:\offline-ai\run\main.ps1"], yielding=False)
+    results = cli.wait_ready(real, [real.roles["main"]], None, refused, probe)
+    assert clock.now == 0
+    assert "lacks main.ps1" in results[0]["result"]["error"]
+
+
+def test_only_an_action_that_leaves_a_model_loading_names_the_wait(cli):
+    hint = cli.wait_hint("register", ["main"], ["gpu-desktop"])
+    assert hint.endswith("python scripts/serve.py wait --role main --host gpu-desktop")
+    assert cli.wait_hint("start", [], []).endswith("serve.py wait")
+    assert cli.wait_hint("stop", ["main"], []) == cli.wait_hint("wait", ["main"], []) == ""
+
+
+@pytest.mark.parametrize(
+    ("result", "hinted"), [({"registered": "x"}, True), ({"error": "x"}, False)]
+)
+def test_main_names_the_wait_after_a_register_that_worked(cli, monkeypatch, capsys, result, hinted):
+    row = {"target": "main", "host": "h", "result": result}
+    monkeypatch.setattr(cli, "act", lambda m, a, roles, here: [row])
+    cli.main(["register", "--role", "main"])
+    assert ("serve.py wait --role main" in capsys.readouterr().out) is hinted
+
+
+def test_main_wait_asks_the_servers_and_runs_nothing_on_them(cli, monkeypatch):
+    waited = []
+
+    def wait_ready(m, roles, here):
+        waited.extend(r.name for r in roles)
+        return [{"target": "main", "host": "h", "result": {"ready": True}}]
+
+    monkeypatch.setattr(cli, "wait_ready", wait_ready)
+    monkeypatch.setattr(cli, "act", _never_ssh)
+    assert cli.main(["wait", "--role", "main"]) == 0
+    assert waited == ["main"]
 
 
 def test_write_log_overwrites(cli):
