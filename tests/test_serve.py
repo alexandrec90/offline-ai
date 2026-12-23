@@ -22,15 +22,15 @@ def _decode(argv: list[str]) -> str:
 
 
 def test_main_binds_tailscale_and_lets_fit_place_layers(real):
-    args = serve.server_args(real, real.roles["main"])
+    role = real.roles["main"]
+    model = real.artifact(role.model)  # read, not spelled: which model it is may change
+    args = serve.server_args(real, role)
     joined = " ".join(args)
     assert "--host 100.64.0.1 --port 8082" in joined
     assert "--fit-target 1536" in joined and "--n-gpu-layers" not in joined
-    assert "--ctx-size 32768" in joined and "--threads 6" in joined
-    assert "--temp 0.6" in joined  # the model's sampling, from its [[artifact]]
-    assert args[args.index("--model") + 1] == (
-        r"C:\offline-ai\models\Qwen3.6-35B-A3B-UD-Q3_K_S.gguf"
-    )
+    assert f"--ctx-size {role.ctx or model.ctx}" in joined and "--threads 6" in joined
+    assert "--temp" in model.args and " ".join(model.args) in joined  # the model's sampling
+    assert args[args.index("--model") + 1] == rf"C:\offline-ai\models\{model.file}"
 
 
 def test_cpu_roles_keep_layers_off_any_gpu_and_inherit_host_threads(real):

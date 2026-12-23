@@ -396,14 +396,15 @@ def test_append_to_text_without_trailing_newline() -> None:
 
 def test_role_edit_changes_one_line(models_copy) -> None:
     text = models_copy.read_text(encoding="utf-8")
+    # The models the roles run now are read, not spelled: choosing another is a one-line edit.
+    before = manifest.load(models_copy, identity=manifest.EXAMPLE_PATH).roles
     e = entry(optional=False)
     new = add_model.edit_manifest(text, e, role="main")
     old_lines, new_lines = text.splitlines(), new.splitlines()[: len(text.splitlines())]
     changed = [(a, b) for a, b in zip(old_lines, new_lines, strict=True) if a != b]
-    assert changed == [('model = "qwen3-coder-30b-a3b"', f'model = "{e.id}"')]
+    assert changed == [(f'model = "{before["main"].model}"', f'model = "{e.id}"')]
     m = add_model.validate(new, example_identity())
-    assert m.roles["main"].model == e.id
-    assert m.roles["fallback"].model == "qwen2.5-coder-7b"
+    assert m.roles == {**before, "main": replace(before["main"], model=e.id)}
     assert not m.is_optional(m.artifact(e.id))
 
 
