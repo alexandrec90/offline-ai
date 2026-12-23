@@ -94,8 +94,10 @@ def test_guarded_turns_a_crash_into_that_checks_failure():
 
 
 def test_probe_script_lists_the_files_and_the_games(real):
-    script = healthcheck.probe_script(real, real.roles["main"])
-    assert "UD-Q3_K_S.gguf" in script and "llama-server.exe" in script and "main.ps1" in script
+    main = real.roles["main"]
+    script = healthcheck.probe_script(real, main)
+    assert real.artifact(main.model).file in script
+    assert "llama-server.exe" in script and "main.ps1" in script
     assert "Get-Process -Name 'D2R'" in script
     assert "Get-Process" not in healthcheck.probe_script(real, real.roles["embed"])
 
