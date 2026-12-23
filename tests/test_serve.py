@@ -27,9 +27,9 @@ def test_main_binds_tailscale_and_lets_fit_place_layers(real):
     assert "--host 100.64.0.1 --port 8082" in joined
     assert "--fit-target 1536" in joined and "--n-gpu-layers" not in joined
     assert "--ctx-size 32768" in joined and "--threads 6" in joined
-    assert "--temp 0.7" in joined  # the model's sampling, from its [[artifact]]
+    assert "--temp 0.6" in joined  # the model's sampling, from its [[artifact]]
     assert args[args.index("--model") + 1] == (
-        r"C:\offline-ai\models\Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf"
+        r"C:\offline-ai\models\Qwen3.6-35B-A3B-UD-Q3_K_S.gguf"
     )
 
 
