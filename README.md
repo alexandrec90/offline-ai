@@ -12,7 +12,7 @@ window, and pauses while D2R runs.
 
 | PC | Hardware | Role | Model |
 | --- | --- | --- | --- |
-| gpu-desktop | i5-10400, 16 GB, RTX 3060 Ti 8 GB | `main` chat/agent server, download hub | Qwen3-Coder-30B-A3B UD-Q3_K_XL (13.8 GB), MoE experts on CPU |
+| gpu-desktop | i5-10400, 16 GB, RTX 3060 Ti 8 GB | `main` chat/agent server, download hub | Qwen3.6-35B-A3B UD-Q3_K_S (15.4 GB), MoE experts in RAM; close other programs while coding |
 | laptop | i5-1145G7, 16 GB, T500 2 GB | `fallback` chat server | Qwen2.5-Coder-7B-Instruct Q4_K_M (4.7 GB), CPU |
 | cpu-desktop | i7-6700, 16 GB, no GPU | `autocomplete` + `embed` | Qwen2.5-Coder-1.5B Q8_0 (FIM), Qwen3-Embedding-0.6B Q8_0 |
 | thin-laptop | i5-1335U, 8 GB | client only | none |
@@ -27,8 +27,8 @@ Never put an API key in it: the router reads keys from the environment.
 
 No model is split across machines. Chat clients get `main`, then `fallback`
 (`[endpoints] chat`). Optional alternates for `main` are in the manifest too, but
-are not fetched unless asked: gpt-oss-20b MXFP4 (12.1 GB) and Qwen3.6-35B-A3B UD-Q3_K_S
-(15.4 GB). Qwen4-35B-A3B (December 2026) was checked and left out: its smallest quant
+are not fetched unless asked: gpt-oss-20b MXFP4 (12.1 GB) and Qwen3-Coder-30B-A3B
+UD-Q3_K_XL (13.8 GB), which leaves room to keep a browser open beside it. Qwen4-35B-A3B (December 2026) was checked and left out: its smallest quant
 plus its engram table is about 23 GB, beyond 16 GB RAM + 8 GB VRAM.
 
 ## Layout
@@ -286,7 +286,7 @@ that exists is reported as kept, never overwritten. Results: `logs/clients.json`
   Claude Code does not know the model name `chat` and would assume a 1M window, so the
   profile declares the real one in `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the smallest
   `ctx` in the chat chain, re-rendered whenever `models.toml` changes it.
-- Tool use is as good as Qwen3-Coder-30B-A3B's, which is far from Claude's: expect
+- Tool use is as good as Qwen3.6-35B-A3B's at Q3, which is far from Claude's: expect
   malformed tool calls and loops on long multi-step tasks. Keep tasks small.
 - No web search or web fetch (no internet anyway), no image input, no extended
   thinking, no prompt caching across requests beyond llama-server's own slot reuse.

@@ -108,8 +108,10 @@ model = "qwen/qwen3-coder"
 
 [roles.main]
 host = "gpu-desktop"
-model = "qwen3-coder-30b-a3b"
-port = 8082                    # not 8080: each PC's SeaweedFS volume server listens there
+# The strongest model that fits 8 GB VRAM + 16 GB RAM, with the PC's other programs closed
+# while coding. qwen3-coder-30b-a3b (13.8 GB) leaves room to keep a browser open.
+model = "qwen3.6-35b-a3b"
+port = 8082                   # not 8080: each PC's SeaweedFS volume server listens there
 threads = 6
 # llama.cpp's --fit (on by default) places as many layers and MoE experts on the GPU as
 # fit, leaving this much VRAM free: three displays and the desktop need it.
@@ -164,7 +166,7 @@ router_port = 8090
 # switching needs no research, not downloads anyone asked for.
 # ---------------------------------------------------------------------------------------
 
-# --- main: MoE coder, attention on the GPU, most experts in RAM (--n-cpu-moe) ----------
+# --- main and its alternates: MoE, attention on the GPU, most experts in RAM (--fit) -----
 [[artifact]]
 id = "qwen3-coder-30b-a3b"
 kind = "model"
@@ -176,6 +178,7 @@ sha256 = "69cd7578d77dffc0b17e34bad9ef998d08ae0e20ccceef21bad4e7eb3d8c553b"  # p
 url = "https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/resolve/b17cb02dd882d5b6ab62fc777ad2995f19668350/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf"
 license = "apache-2.0"
 hosts = ["gpu-desktop"]
+optional = true                # the alternate since main moved to Qwen3.6
 ctx = 32768
 args = ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--repeat-penalty", "1.05"]  # Qwen's advice
 
@@ -198,14 +201,13 @@ args = ["--temp", "1.0", "--top-p", "1.0", "--top-k", "0"]  # OpenAI's advice fo
 id = "qwen3.6-35b-a3b"
 kind = "model"
 model = "Qwen3.6-35B-A3B"
-quant = "UD-Q3_K_S"            # 15.4 GB: the most a 16 GB + 8 GB PC can page through
+quant = "UD-Q3_K_S"            # 15.4 GB: UD-Q3_K_XL (16.8 GB) leaves too little for 32k of KV
 file = "Qwen3.6-35B-A3B-UD-Q3_K_S.gguf"
 size = 15359196128
 sha256 = "212ccdf37d416167ce8dcd7e3a59bcd45b30ac7531822a1e7bb79bfbacb2d1aa"  # pragma: allowlist secret
 url = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/Qwen3.6-35B-A3B-UD-Q3_K_S.gguf"
 license = "apache-2.0"
 hosts = ["gpu-desktop"]
-optional = true
 ctx = 32768
 args = ["--temp", "0.6", "--top-p", "0.95", "--top-k", "20"]  # Qwen3's advice for coding
 
