@@ -117,9 +117,9 @@ def test_a_prompt_nobody_approved_says_so():
 
 
 def test_a_failure_names_where_it_happened():
-    with pytest.raises(remote.RemoteError, match="^this PC exit 1: canceled"):
+    with pytest.raises(remote.RemoteError, match=r"^this PC exit 1: canceled"):
         remote.run_ps(remote.Elevated(), "1", 5, lambda a, t: (1, "canceled by the user"))
-    with pytest.raises(remote.RemoteError, match="^ssh far-pc exit 255"):
+    with pytest.raises(remote.RemoteError, match=r"^ssh far-pc exit 255"):
         remote.run_ps(remote.Route("far-pc"), "1", 5, lambda a, t: (255, "refused"))
 
 
