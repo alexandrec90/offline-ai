@@ -110,7 +110,7 @@ def act(
             script = (
                 serve.register_script(m, r)
                 if action == "register"
-                else serve.control_script(r, action)
+                else serve.control_script(m, r, action)
             )
             jobs.append((r.name, r.host, serve.needs_admin(r, action), script))
     results: list[dict[str, object]] = []

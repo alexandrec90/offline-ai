@@ -171,6 +171,7 @@ while ($true) {{
   if (Test-Path -LiteralPath $log) {{ Move-Item -LiteralPath $log -Destination ($log + '.1') -Force }}
   $started = Get-Date
   $p = Start-Process -FilePath $exe -ArgumentList $argline -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput ($log + '.out')
+  Set-Content -LiteralPath {pidfile} -Value $p.Id
   try {{ $p.PriorityClass = $priority }} catch {{}}
   Note ('started pid ' + $p.Id)
   while (-not $p.HasExited) {{
@@ -197,6 +198,7 @@ def launcher_script(manifest: Manifest, role: Role) -> str:
         yield_names=names,
         priority=q(role.priority),
         logdir=q(str(store / "logs")),
+        pidfile=q(pid_path(manifest, role)),
     )
 
 
@@ -204,11 +206,29 @@ def launcher_path(manifest: Manifest, role: Role) -> str:
     return str(PureWindowsPath(manifest.store_root) / "run" / f"{role.name}.ps1")
 
 
-def _kill_port(port: int) -> str:
+def pid_path(manifest: Manifest, role: Role) -> str:
+    """Where the launcher writes its server's process id."""
+    return str(PureWindowsPath(manifest.store_root) / "logs" / f"{role.name}.pid")
+
+
+def kill_script(manifest: Manifest, role: Role) -> str:
+    """End the role's server, or throw: stopping its task leaves the server running.
+
+    Without an administrator Windows shows no command line for it, so the port in that
+    alone finds nothing; the launcher's pid file does, checked to be a llama-server still.
+    """
+    port = role.port
     return (
-        "Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\" -ErrorAction SilentlyContinue"
+        "$k=@(Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\" -ErrorAction SilentlyContinue"
         f" | Where-Object {{ $_.CommandLine -like '*--port {port} *' -or $_.CommandLine -like '*--port {port}' }}"
-        " | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };"
+        " | ForEach-Object { $_.ProcessId });"
+        f"$f={remote.ps_quote(pid_path(manifest, role))};"
+        "if (Test-Path -LiteralPath $f) {$k+=[int](Get-Content -LiteralPath $f -TotalCount 1)};"
+        "$k=@($k | Where-Object { (Get-Process -Id $_ -ErrorAction SilentlyContinue).Name -eq 'llama-server' }"
+        " | Select-Object -Unique);"
+        "foreach ($i in $k) {Stop-Process -Id $i -Force;"
+        "Wait-Process -Id $i -Timeout 20 -ErrorAction SilentlyContinue;"
+        "if (Get-Process -Id $i -ErrorAction SilentlyContinue) {throw ('llama-server ' + $i + ' did not stop')}};"
     )
 
 
@@ -257,7 +277,7 @@ def register_script(manifest: Manifest, role: Role) -> str:
         # newline after its close ends the statement.
         "Set-Content -LiteralPath $launcher -Encoding UTF8 -Value @'\n" + launcher + "\n'@\n"
         "Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue;"
-        + _kill_port(role.port)
+        + kill_script(manifest, role)
         + "Remove-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue;"
         f"New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort {role.port}"
         f" -RemoteAddress {TAILSCALE_RANGE} -Action Allow -Profile Any | Out-Null;"
@@ -274,7 +294,7 @@ def register_script(manifest: Manifest, role: Role) -> str:
     )
 
 
-def control_script(role: Role, action: str) -> str:
+def control_script(manifest: Manifest, role: Role, action: str) -> str:
     """start, stop, status or remove one role's task on its host."""
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r}")
@@ -287,9 +307,13 @@ def control_script(role: Role, action: str) -> str:
     body = {
         "start": f"Start-ScheduledTask -TaskName {name};",
         "stop": f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
-        + _kill_port(role.port),
+        + kill_script(manifest, role)
+        # Its port outlives it by a moment; still open after that, something else has it.
+        + f"for ($n=0;$n -lt 20 -and (Get-NetTCPConnection -LocalPort {role.port} -State Listen"
+        " -ErrorAction SilentlyContinue);$n++) {Start-Sleep -Milliseconds 250};"
+        f"if ($n -eq 20) {{throw 'stopped the task, but port {role.port} still answers'}};",
         "remove": f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
-        + _kill_port(role.port)
+        + kill_script(manifest, role)
         + f"Unregister-ScheduledTask -TaskName {name} -Confirm:$false -ErrorAction SilentlyContinue;"
         f"Remove-NetFirewallRule -DisplayName {name} -ErrorAction SilentlyContinue;",
         "status": "",

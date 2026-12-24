@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import shutil
+import subprocess
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from conftest import load_script, manifest_data
@@ -52,7 +56,7 @@ def test_every_script_fits_one_command_line_even_elevated(real):
     here = "gpu-desktop"
     for role in real.roles.values():
         rt = remote.route(real, role.host, here, admin=True)
-        for script in (serve.register_script(real, role), serve.control_script(role, "status")):
+        for script in (serve.register_script(real, role), serve.control_script(real, role, "stop")):
             argv = rt.argv(remote.ps_command(script))
             assert len(argv[-1]) < 32_000, role.name
     for host in {r.host for r in real.roles.values()}:
@@ -161,13 +165,45 @@ def test_install_script_is_idempotent_and_names_the_zips(real):
     ],
 )
 def test_control_script(real, action, needle):
-    script = serve.control_script(real.roles["main"], action)
+    script = serve.control_script(real, real.roles["main"], action)
     assert needle in script and "'offline-ai-main'" in script and remote.MARKER in script
+
+
+def test_stop_finds_the_server_by_the_pid_its_launcher_wrote(real):
+    """Seen 2026-12-24: with no administrator the command line is hidden, so stop matched
+    nothing, said ok, and left 7 GB in use."""
+    main = real.roles["main"]
+    path = serve.pid_path(real, main)
+    assert path == r"C:\offline-ai\logs\main.pid"
+    assert f"Set-Content -LiteralPath '{path}' -Value $p.Id" in serve.launcher_script(real, main)
+    assert f"$f='{path}'" in serve.kill_script(real, main)
+    stop = serve.control_script(real, main, "stop")
+    assert serve.kill_script(real, main) in stop
+    assert "did not stop" in stop and "still answers" in stop
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_kill_script_ends_only_a_llama_server_named_in_the_pid_file(real, tmp_path):
+    """A stale pid that Windows has since given to another program is left alone."""
+    m = replace(real, store_root=str(tmp_path))
+    role = replace(real.roles["main"], port=65001)
+    (tmp_path / "logs").mkdir()
+    fake = tmp_path / "llama-server.exe"
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", fake)
+    script = serve.kill_script(m, role) + remote.emit("@{ok=$true}")
+    for exe, killed in ((str(fake), True), ("ping", False)):
+        with subprocess.Popen([exe, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL) as proc:
+            Path(serve.pid_path(m, role)).write_text(f"{proc.pid}\n", encoding="utf-8")
+            try:
+                assert remote.run_ps(remote.Here(), script, 60) == {"ok": True}
+                assert (proc.poll() is not None) is killed
+            finally:
+                proc.kill()
 
 
 def test_control_script_refuses_unknown_actions(real):
     with pytest.raises(ValueError):
-        serve.control_script(real.roles["main"], "explode")
+        serve.control_script(real, real.roles["main"], "explode")
 
 
 def test_task_name_and_launcher_path(real):
