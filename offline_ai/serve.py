@@ -353,7 +353,8 @@ def control_script(manifest: Manifest, role: Role, action: str) -> str:
     )
     body = {
         "start": start_script(manifest, role),
-        "stop": ask_script(manifest, role) + f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
+        "stop": ask_script(manifest, role)
+        + f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
         + kill_script(manifest, role)
         # Its port outlives it by a moment; still open after that, something else has it.
         + f"for ($n=0;$n -lt 20 -and (Get-NetTCPConnection -LocalPort {role.port} -State Listen"
