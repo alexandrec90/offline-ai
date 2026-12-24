@@ -171,7 +171,9 @@ def failed(results: list[dict[str, object]]) -> list[dict[str, object]]:
 
 def loading(results: list[dict[str, object]]) -> bool:
     """Whether the action left any server starting: `register` leaves an off one off."""
-    return any(not isinstance(r["result"], dict) or r["result"].get("started", True) for r in results)
+    return any(
+        not isinstance(r["result"], dict) or r["result"].get("started", True) for r in results
+    )
 
 
 def write_log(payload: dict) -> None:
