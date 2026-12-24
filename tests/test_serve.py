@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -180,6 +182,50 @@ def test_stop_finds_the_server_by_the_pid_its_launcher_wrote(real):
     stop = serve.control_script(real, main, "stop")
     assert serve.kill_script(real, main) in stop
     assert "did not stop" in stop and "still answers" in stop
+
+
+def test_a_persons_stop_asks_the_launcher_before_it_ends_the_task(real):
+    """Windows refused the person's own account to end the server (2026-12-24)."""
+    main, embed = real.roles["main"], real.roles["embed"]
+    ask = serve.ask_script(real, main)
+    path = serve.ask_path(real, main)
+    assert f"$ask='{path}'" in ask and f"$ask = '{path}'" in serve.launcher_script(real, main)
+    stop = serve.control_script(real, main, "stop")
+    assert stop.index(ask) < stop.index("Stop-ScheduledTask") < stop.index("$k=@(")
+    assert serve.ask_script(real, embed) == "", "an administrator stops a SYSTEM role directly"
+
+
+def test_start_refuses_a_second_copy_beside_a_leftover_server(real):
+    start = serve.start_script(real, real.roles["main"])
+    assert serve.alive_script(real, real.roles["main"]) in start
+    assert "register --role main clears it" in start
+    assert serve.start_script(real, real.roles["embed"]).startswith("Start-ScheduledTask")
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_the_launcher_ends_its_server_and_itself_when_asked(real, tmp_path):
+    """The real launcher around a harmless program named llama-server.exe."""
+    fake = tmp_path / "llama-server.exe"
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", fake)
+    m = replace(real, store_root=str(tmp_path))
+    role = real.roles["main"]
+    text = serve.launcher_script(m, role)
+    text = text.replace(serve.server_exe(m, role.host), str(fake))
+    text = re.sub(r"\$argline = .*", "$argline = '-n 60 127.0.0.1'", text)
+    launcher = tmp_path / "main.ps1"
+    launcher.write_text(text.replace("$ip = '100.64.0.1'", "$ip = '127.0.0.1'"), encoding="utf-8")
+    argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(launcher)]
+    with subprocess.Popen(argv, stdout=subprocess.DEVNULL) as proc:
+        try:
+            pid_file, deadline = Path(serve.pid_path(m, role)), time.monotonic() + 30
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.2)
+            script = serve.ask_script(m, role) + remote.emit("@{alive=[bool](Alive)}")
+            assert remote.run_ps(remote.Here(), script, 60) == {"alive": False}
+            assert proc.wait(10) == 0
+            assert not Path(serve.ask_path(m, role)).exists()
+        finally:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)  # noqa: S607 - taskkill from PATH
 
 
 @pytest.mark.local  # Windows PowerShell, which the CI runner has not got

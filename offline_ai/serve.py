@@ -163,6 +163,8 @@ $events = Join-Path $logdir '{role}.events.log'
 New-Item -ItemType Directory -Force -Path $logdir | Out-Null
 function Note($m) {{ Add-Content -LiteralPath $events -Value ((Get-Date -Format s) + ' ' + $m) }}
 function Busy {{ if ($yield.Count -eq 0) {{ return $null }}; Get-Process -Name $yield -ErrorAction SilentlyContinue | Select-Object -First 1 }}
+$ask = {askfile}
+Remove-Item -LiteralPath $ask -ErrorAction SilentlyContinue
 Note 'launcher up'
 while ($true) {{
   $game = Busy
@@ -177,7 +179,8 @@ while ($true) {{
   while (-not $p.HasExited) {{
     $game = Busy
     if ($game) {{ Note ('yielding to ' + $game.Name); Stop-Process -Id $p.Id -Force; break }}
-    Start-Sleep -Seconds 5
+    if (Test-Path -LiteralPath $ask) {{ Stop-Process -Id $p.Id -Force; $p.WaitForExit(); Remove-Item -LiteralPath $ask; Note 'stopped on request'; exit 0 }}
+    Start-Sleep -Seconds 2
   }}
   $p.WaitForExit()
   Note ('exited with ' + $p.ExitCode)
@@ -199,6 +202,7 @@ def launcher_script(manifest: Manifest, role: Role) -> str:
         priority=q(role.priority),
         logdir=q(str(store / "logs")),
         pidfile=q(pid_path(manifest, role)),
+        askfile=q(ask_path(manifest, role)),
     )
 
 
@@ -209,6 +213,49 @@ def launcher_path(manifest: Manifest, role: Role) -> str:
 def pid_path(manifest: Manifest, role: Role) -> str:
     """Where the launcher writes its server's process id."""
     return str(PureWindowsPath(manifest.store_root) / "logs" / f"{role.name}.pid")
+
+
+def ask_path(manifest: Manifest, role: Role) -> str:
+    """The file whose appearance asks the role's launcher to stop its server and end."""
+    return str(PureWindowsPath(manifest.store_root) / "logs" / f"{role.name}.stop")
+
+
+def alive_script(manifest: Manifest, role: Role) -> str:
+    """`$pidf`, and `Alive`: whether the process the launcher last started still runs."""
+    return (
+        f"$pidf={remote.ps_quote(pid_path(manifest, role))};"
+        "function Alive {if (-not (Test-Path -LiteralPath $pidf)) {return $false};"
+        "$i=[int](Get-Content -LiteralPath $pidf -TotalCount 1);"
+        "(Get-Process -Id $i -ErrorAction SilentlyContinue).Name -eq 'llama-server'};"
+    )
+
+
+def ask_script(manifest: Manifest, role: Role) -> str:
+    """Have the launcher end its server, before its task is stopped. Windows refuses a
+    person without an administrator token to end it, even one running as themselves;
+    its own parent may. A SYSTEM role is stopped by an administrator, who needs no help."""
+    if role.autostart:
+        return ""
+    return (
+        alive_script(manifest, role) + f"$ask={remote.ps_quote(ask_path(manifest, role))};"
+        "if (Alive) {Set-Content -LiteralPath $ask -Value 1;"
+        "for ($n=0;$n -lt 60 -and (Alive);$n++) {Start-Sleep -Milliseconds 250};"
+        "Remove-Item -LiteralPath $ask -ErrorAction SilentlyContinue};"
+    )
+
+
+def start_script(manifest: Manifest, role: Role) -> str:
+    """Start the task, but never a second copy beside a server that outlived its launcher:
+    two of them fill this PC's memory."""
+    start = f"Start-ScheduledTask -TaskName {remote.ps_quote(task_name(role))};"
+    if role.autostart:
+        return start
+    return (
+        alive_script(manifest, role)
+        + f"if ((Alive) -and (Get-ScheduledTask -TaskName {remote.ps_quote(task_name(role))}).State -ne 'Running')"
+        " {throw 'a server from before still runs with nothing in charge of it;"
+        f" python scripts/serve.py register --role {role.name} clears it'}};" + start
+    )
 
 
 def kill_script(manifest: Manifest, role: Role) -> str:
@@ -305,8 +352,8 @@ def control_script(manifest: Manifest, role: Role, action: str) -> str:
         + remote.emit("@{task=[bool]$t;state=[string]$t.State;listening=$l}")
     )
     body = {
-        "start": f"Start-ScheduledTask -TaskName {name};",
-        "stop": f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
+        "start": start_script(manifest, role),
+        "stop": ask_script(manifest, role) + f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
         + kill_script(manifest, role)
         # Its port outlives it by a moment; still open after that, something else has it.
         + f"for ($n=0;$n -lt 20 -and (Get-NetTCPConnection -LocalPort {role.port} -State Listen"
