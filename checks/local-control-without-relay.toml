@@ -1,0 +1,23 @@
+# An acceptance check (devkit's `scripts/acceptance.py`, `.claude/rules/local-e2e.md`).
+#
+# Asks this PC for the state of the model the owner starts by hand, exactly as
+# `scripts/serve.py status` does, and counts every command that goes to another PC. It
+# also reads whether the owner's own account, with no admin rights, may start that model's
+# task. It never starts or stops the model: this runs every hour.
+# No `on`: this repository is public and names no PC. Where no such model lives, the script
+# has nothing to ask and says so.
+
+request = "I also noticed there's something dependent on laptop [thin-laptop]. That's the one I use to travel and I've decided to leave it off most of the time. Can that be brought back here?"
+symptom = "2026-12-24: with the travel laptop off, `python scripts/serve.py status --role main` on the GPU desktop ended in an SSH timeout, so its own model could be neither checked, started nor stopped from the scripts."
+asked = "2026-12-24"
+
+run = ['"{python}" "{checkout}\checks\local_control.py"']
+
+[measure.other_pcs_used]
+max = 0
+
+[measure.status_failures]
+max = 0
+
+[measure.models_the_owner_cannot_start]
+max = 0
