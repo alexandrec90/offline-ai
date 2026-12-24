@@ -11,9 +11,11 @@ so a host needs no Python. Per role it installs:
   starts `llama-server` bound to that IP alone, stops it while a `yield_to` program
   runs (a game on the GPU desktop), restarts it after a crash with a back-off, and keeps the
   last two stderr logs under `<store>\\logs`;
-- a **SYSTEM scheduled task** `offline-ai-<role>` that starts the launcher at boot (a role
-  with `autostart = false` has no trigger: it runs only once `serve.py start` starts it),
-  survives a laptop on battery, and has no time limit;
+- a **scheduled task** `offline-ai-<role>` that runs the launcher, survives a laptop on
+  battery, and has no time limit. It starts at boot as SYSTEM. A role with
+  `autostart = false` has no trigger and runs as the person's own account with ordinary
+  rights, so that person can start and stop it with no administrator prompt. It must not
+  be SYSTEM: the launcher is a file any program of that account may edit;
 - a **firewall rule** opening the port to the Tailscale range (100.64.0.0/10) only.
 """
 
@@ -28,6 +30,7 @@ from offline_ai.manifest import LLAMA_CPP, Artifact, Manifest, Role, remote_path
 TASK_PREFIX = "offline-ai-"
 TAILSCALE_RANGE = "100.64.0.0/10"
 ACTIONS = ("start", "stop", "status", "remove")
+ADMIN_ACTIONS = ("install", "register", "remove")  # they change tasks and firewall rules
 
 
 def install_dir(manifest: Manifest, host: str) -> str:
@@ -209,6 +212,31 @@ def _kill_port(port: int) -> str:
     )
 
 
+def needs_admin(role: Role, action: str) -> bool:
+    """Whether `action` needs an administrator: always for a SYSTEM task, which nobody
+    else can even see, and for a person's own task only to change what is installed."""
+    return role.autostart or action in ADMIN_ACTIONS
+
+
+def principal_args(role: Role) -> str:
+    """Who the role's task runs as. S4U: no stored password, no window, no logon needed."""
+    if role.autostart:
+        return "-UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest"
+    return "-UserId $env:USERNAME -LogonType S4U -RunLevel Limited"
+
+
+def grant_script(role: Role) -> str:
+    """Let the person's account read and run (and so stop) its own role's task."""
+    if role.autostart:
+        return ""
+    return (
+        "$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
+        "$sv=New-Object -ComObject Schedule.Service;$sv.Connect();"
+        "$sv.GetFolder('\\').GetTask($name).SetSecurityDescriptor("
+        "'D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;' + $sid + ')',0);"
+    )
+
+
 def register_script(manifest: Manifest, role: Role) -> str:
     launcher = launcher_script(manifest, role)
     if "\n'@" in launcher:
@@ -235,12 +263,13 @@ def register_script(manifest: Manifest, role: Role) -> str:
         f" -RemoteAddress {TAILSCALE_RANGE} -Action Allow -Profile Any | Out-Null;"
         "$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument"
         " ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $launcher + '\"');"
-        "$pr=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;"
+        f"$pr=New-ScheduledTaskPrincipal {principal_args(role)};"
         "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
         " -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)"
         " -StartWhenAvailable -MultipleInstances IgnoreNew;"
         f"Register-ScheduledTask -TaskName $name -Action $a{trigger} -Principal $pr -Settings $s -Force | Out-Null;"
-        "if ($run) { Start-ScheduledTask -TaskName $name };"
+        + grant_script(role)
+        + "if ($run) { Start-ScheduledTask -TaskName $name };"
         + remote.emit("@{registered=$name;launcher=$launcher;started=[bool]$run}")
     )
 

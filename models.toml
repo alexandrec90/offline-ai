@@ -33,9 +33,6 @@ ram_gb = 16
 vram_gb = 8
 gpu = "RTX 3060 Ti"
 build = "cuda"
-# This PC refuses SSH from itself and its own token is not elevated: admin work here
-# goes out to the thin laptop and back.
-admin_hop = "thin-laptop"
 
 [hosts.cpu-desktop]
 cpu = "i7-6700 (4c/8t)"
@@ -117,10 +114,10 @@ threads = 6
 # fit, leaving this much VRAM free: three displays and the desktop need it.
 fit_target_mib = 1536
 priority = "BelowNormal"       # the daily-use PC: generation must not make it stutter
-yield_to = ["D2R.exe"]         # the game needs the VRAM and the CPU
 # Off until started (`python scripts/serve.py start --role main`): it holds 7 of this PC's
 # 16 GB while loaded, and the owner wants it off by default (2026-12-24). Chat uses
-# `fallback` meanwhile. `serve.py register` applies a change here.
+# `fallback` meanwhile. No `yield_to`: the owner starts and stops it, and wants nothing,
+# a game included, to unload it (2026-12-24). `serve.py register` applies a change here.
 autostart = false
 args = ["--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--parallel", "1"]
 

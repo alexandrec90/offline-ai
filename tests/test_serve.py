@@ -48,10 +48,10 @@ def test_install_dir_is_versioned_per_build(real):
     assert serve.server_exe(real, "laptop").endswith(r"b13269-cpu\llama-server.exe")
 
 
-def test_every_script_fits_one_command_line_even_through_the_hop(real):
+def test_every_script_fits_one_command_line_even_elevated(real):
     here = "gpu-desktop"
     for role in real.roles.values():
-        rt = remote.route(real, role.host, here)
+        rt = remote.route(real, role.host, here, admin=True)
         for script in (serve.register_script(real, role), serve.control_script(role, "status")):
             argv = rt.argv(remote.ps_command(script))
             assert len(argv[-1]) < 32_000, role.name
@@ -65,9 +65,34 @@ def test_command_line_quotes_spaces_and_refuses_double_quotes():
         serve.command_line(['a"b'])
 
 
-def test_launcher_yields_to_d2r_and_waits_for_the_ip(real):
-    text = serve.launcher_script(real, real.roles["main"])
-    assert "$yield = @('D2R')" in text
+def test_no_program_unloads_main(real):
+    """The owner starts and stops it, and wants no exception for a game (2026-12-24)."""
+    assert "$yield = @()" in serve.launcher_script(real, real.roles["main"])
+
+
+def test_a_persons_own_task_runs_as_them_with_ordinary_rights(real):
+    """As SYSTEM, a launcher any program can edit plus a start needing no prompt would
+    hand every program administrator rights."""
+    script = serve.register_script(real, real.roles["main"])
+    who = serve.principal_args(real.roles["main"])
+    assert who == "-UserId $env:USERNAME -LogonType S4U -RunLevel Limited" and who in script
+    assert "SYSTEM" not in script and "Highest" not in script
+    assert "(A;;GRGX;;;' + $sid + ')" in serve.grant_script(real.roles["main"])
+    assert serve.grant_script(real.roles["main"]) in script
+    assert "'SYSTEM'" in serve.principal_args(real.roles["embed"])
+    assert serve.grant_script(real.roles["embed"]) == ""
+
+
+def test_needs_admin_only_to_change_what_is_installed_or_touch_a_system_task(real):
+    main, embed = real.roles["main"], real.roles["embed"]
+    assert not any(serve.needs_admin(main, a) for a in ("start", "stop", "status"))
+    assert all(serve.needs_admin(main, a) for a in ("install", "register", "remove"))
+    assert serve.needs_admin(embed, "status")
+
+
+def test_launcher_yields_to_a_named_program_and_waits_for_the_ip(real):
+    text = serve.launcher_script(real, replace(real.roles["main"], yield_to=("Game.exe",)))
+    assert "$yield = @('Game')" in text
     assert "$ip = '100.64.0.1'" in text and "Get-NetIPAddress" in text
     assert "$priority = 'BelowNormal'" in text
     assert r"C:\offline-ai\llama.cpp\b13269-cuda\llama-server.exe" in text
@@ -297,7 +322,20 @@ def test_plan_rows(cli, real):
     )
 
 
-def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real):
+def test_act_starts_this_pcs_model_with_no_ssh_and_no_prompt(cli, real):
+    calls = []
+
+    def runner(argv, timeout):
+        calls.append(argv)
+        return 0, remote.MARKER + json.dumps({"task": True})
+
+    for action in ("start", "stop", "status", "register"):
+        cli.act(real, action, [real.roles["main"]], "gpu-desktop", runner)
+    assert [c[0] for c in calls] == ["powershell"] * 4
+    assert ["-Verb RunAs" in " ".join(c) for c in calls] == [False, False, False, True]
+
+
+def test_act_installs_once_per_host_and_reaches_only_other_pcs_over_ssh(cli, real):
     calls = []
 
     def runner(argv, timeout):
@@ -311,16 +349,14 @@ def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real
         "gpu-desktop",
         "laptop",
     ]
-    hub_call = next(a for a, _ in calls if "me@100.64.0.1" in a[-1])
-    assert hub_call[len(remote.SSH_OPTS) + 1] == "thin-laptop"
+    assert sorted(a[0] for a, _ in calls) == ["powershell", "ssh", "ssh"]
     assert all(t == cli.TIMEOUTS["install"] for _, t in calls)
     assert cli.failed(results) == []
 
 
 def test_act_collects_errors_without_stopping(cli, real):
     def runner(argv, timeout):
-        script = _decode(argv) if "me@" not in argv[-1] else ""
-        if "offline-ai-embed" in script:
+        if argv[0] == "ssh" and "offline-ai-embed" in _decode(argv):
             return 255, "ssh: connect timed out"
         return 0, remote.MARKER + json.dumps({"task": True, "state": "Running", "listening": True})
 

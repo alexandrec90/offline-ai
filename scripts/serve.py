@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Install llama.cpp and run each role's llama-server on its host, all over SSH.
+"""Install llama.cpp and run each role's llama-server on its host, other PCs over SSH.
 
     python scripts/serve.py                    # plan: every role's host and command line
     python scripts/serve.py install            # unzip the cached llama.cpp on each serving host
-    python scripts/serve.py register           # write launchers, firewall rules, SYSTEM tasks; start
+    python scripts/serve.py register           # write launchers, firewall rules, tasks; start
     python scripts/serve.py wait --role main   # return once its model has loaded, or say why not
     python scripts/serve.py status             # task state and whether the port listens
     python scripts/serve.py stop --role main   # also: start, remove
 
 `register` and `start` return before the model has loaded, which takes minutes; `wait` is
-the one call that ends when it has. An agent runs it in the background. `--role` and `--host` narrow any action. This PC is reached through its `admin_hop`
-(an SSH login is the only admin token it gets). Nothing here downloads anything:
+the one call that ends when it has. An agent runs it in the background. `--role` and
+`--host` narrow any action. On this PC nothing goes over SSH: `start`, `stop` and `status`
+of a role with `autostart = false` need no administrator, and the rest shows the Windows
+administrator prompt. Nothing here downloads anything:
 install reads the zips `scripts/distribute.py` put in each store. Results go to
 `logs/serve.json`, overwritten each run.
 
@@ -99,10 +101,10 @@ def act(
 ) -> list[dict[str, object]]:
     """Run `action` remotely; one result per host (install) or per role (the rest)."""
     timeout = TIMEOUTS.get(action, DEFAULT_TIMEOUT)
-    jobs: list[tuple[str, str, str]] = []  # (label, host, script)
+    jobs: list[tuple[str, str, bool, str]] = []  # (label, host, needs an admin, script)
     if action == "install":
         for host in dict.fromkeys(r.host for r in roles):
-            jobs.append((host, host, serve.install_script(m, host)))
+            jobs.append((host, host, True, serve.install_script(m, host)))
     else:
         for r in roles:
             script = (
@@ -110,11 +112,11 @@ def act(
                 if action == "register"
                 else serve.control_script(r, action)
             )
-            jobs.append((r.name, r.host, script))
+            jobs.append((r.name, r.host, serve.needs_admin(r, action), script))
     results: list[dict[str, object]] = []
-    for label, host, script in jobs:
+    for label, host, admin, script in jobs:
         try:
-            out = remote.run_ps(remote.route(m, host, here), script, timeout, runner)
+            out = remote.run_ps(remote.route(m, host, here, admin), script, timeout, runner)
         except remote.RemoteError as exc:
             out = {"error": str(exc)}
         results.append({"target": label, "host": host, "result": out})

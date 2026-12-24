@@ -76,8 +76,9 @@ def install_one(
             code, out = runner(rt.scp_argv(str(local), f"{dest}/{name}"), 120)
             if code != 0:
                 raise remote.RemoteError(f"scp {name} to {host}: exit {code}: {out.strip()[-200:]}")
+    # Registering a logon task needs an administrator; asking the router anything does not.
     result = remote.run_ps(
-        remote.route(m, host, here), router_deploy.register_script(m), 120, runner
+        remote.route(m, host, here, admin=True), router_deploy.register_script(m), 120, runner
     )
     return result if isinstance(result, dict) else {"error": f"unexpected reply {result!r}"}
 

@@ -66,7 +66,6 @@ class Host:
     vram_gb: int
     build: str
     ssh: str
-    admin_hop: str = ""
     hostname: str = ""  # what Windows calls it, from the local identity file
 
     @property
@@ -240,7 +239,6 @@ def _parse_host(name: str, raw: dict) -> Host:
         vram_gb=int(raw.get("vram_gb", 0)),
         build=build,
         ssh=str(raw.get("ssh", "")),
-        admin_hop=str(raw.get("admin_hop", "")),
         hostname=str(raw.get("hostname", "")),
     )
 
@@ -440,9 +438,6 @@ def _check_hosts(m: Manifest) -> None:
     unknown = [h for h in m.clients if h not in m.hosts]
     if unknown:
         raise ManifestError(f"clients.hosts: unknown host(s) {unknown}")
-    for host in m.hosts.values():
-        if host.admin_hop and host.admin_hop not in m.hosts:
-            raise ManifestError(f"hosts.{host.name}: admin_hop {host.admin_hop!r} is no host")
 
 
 def _cross_check(m: Manifest) -> None:

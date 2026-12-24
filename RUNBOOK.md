@@ -41,7 +41,7 @@ Turn on the PCs you need. Only the first is essential:
 | gpu-desktop (this one) | `main`, the better model, and the mirrors |
 | laptop | `fallback`, the slower model |
 | cpu-desktop | autocomplete and code search |
-| thin-laptop | a second PC to code on; the scripts also go through it to administer this PC |
+| thin-laptop | a second PC to code on; nothing else needs it, so it can stay off |
 
 Then:
 
@@ -85,8 +85,8 @@ The other servers start by themselves when their PC boots. A server needs a few 
 `python scripts/serve.py wait --role main` returns once it has, or says why it did not.
 If it keeps stopping, read `C:\offline-ai\logs\<role>.log` on its PC.
 
-If the thin laptop is off, `main` shows an SSH error here even when it is fine, because
-this PC is checked by way of it. Step 5 does not need it.
+None of that needs an administrator or another PC for `main`. `serve.py install`,
+`register` and `remove` do change this PC, so Windows asks you to approve them.
 
 ## 4. Is the router running?
 
@@ -104,8 +104,7 @@ you log on:
 Start-ScheduledTask offline-ai-router
 ```
 
-If the thin laptop is off, this PC shows an SSH error here too. Open
-<http://127.0.0.1:8090/router/status> in a browser instead.
+A client PC that is off shows an SSH error on its own line. That says nothing about this one.
 
 ## 5. Does it all work?
 
@@ -121,7 +120,7 @@ python scripts/healthcheck.py
 | `fail` | it is installed and does not work; the line says why |
 
 The last line starts with `ok` when nothing installed fails. `main` is `off` until you start
-it, and while D2R runs.
+it.
 
 ## Which tool for what
 
@@ -191,15 +190,14 @@ lists of their versions.
 **Nobody started it.** It is off after every restart of the PC, on purpose: step 3 has the
 command.
 
-**D2R is running.** This is on purpose: the game needs the graphics card. A running `main`
-stops within seconds of D2R starting, and comes back by itself after you quit, once the
-model has loaded again. Your tools need no change, because the router uses `fallback` meanwhile.
+**You are about to play a game.** Nothing stops `main` for you. If the game needs the memory
+or the graphics card, stop `main` first (step 3).
 
 **Answers are slow.** You are probably on `fallback`: a smaller model on a laptop
 processor, a few words a second. Ask shorter questions and attach fewer files. Open
 <http://127.0.0.1:8090/router/status> to see which servers the router thinks are up.
 
-**D2R is not running and `main` is still down.** Restart it, wait two minutes, then repeat
+**You started it and it is still down.** Restart it, wait three minutes, then repeat
 step 5:
 
 ```powershell
@@ -223,7 +221,7 @@ This PC can still run `main` for itself:
    ```
 
 2. Run that command in its own window with the address after `--host` (this PC's
-   Tailscale address) changed to `127.0.0.1`. Leave the window open. Close D2R first.
+   Tailscale address) changed to `127.0.0.1`. Leave the window open.
 3. The chat page is now <http://127.0.0.1:8082>.
 4. For the other tools, edit `C:\offline-ai\run\router.json`: in `main`'s `url`, change
    the same address to `127.0.0.1`, keeping `:8082`. Then restart the router:

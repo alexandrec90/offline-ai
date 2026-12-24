@@ -30,8 +30,6 @@ def test_the_committed_models_toml_is_valid():
     assert "claude" not in m.chain("chat"), "local is the default: a cloud provider is opt-in"
     assert {r.name for r in m.roles_on("cpu-desktop")} == {"autocomplete", "embed"}
     assert not m.roles_on("thin-laptop"), "the thin laptop is client only"
-    assert m.hosts["gpu-desktop"].admin_hop == "thin-laptop"
-    assert m.hosts["cpu-desktop"].admin_hop == ""
     assert m.identity == str(manifest.EXAMPLE_PATH), "conftest pins the example identity"
     assert m.hosts["gpu-desktop"].ssh_target == "me@100.64.0.1"
 
@@ -148,16 +146,12 @@ def test_load_joins_models_toml_with_a_given_identity(tmp_path):
 def test_hosts_resolve_ssh_and_hostnames(small_manifest):
     data = manifest_data()
     data["hosts"]["far-pc"]["hostname"] = "FAR-PC-7"
-    data["hosts"]["hub-pc"]["admin_hop"] = "far-pc"
     m = manifest.parse(data)
     assert manifest.this_host(m, "far-pc-7") == "far-pc"
     assert manifest.this_host(m, "far-pc") is None, "a hostname, once known, is the match"
     assert m.hosts["far-pc"].ssh_target == "far-pc"
     assert manifest.Host("a", "1", 1, 1, 0, "cpu", "", hostname="H").ssh_target == "H"
     assert manifest.Host("a", "1", 1, 1, 0, "cpu", "").ssh_target == "a"
-    data["hosts"]["hub-pc"]["admin_hop"] = "ghost"
-    with pytest.raises(ManifestError, match="admin_hop 'ghost' is no host"):
-        manifest.parse(data)
 
 
 def test_no_server_takes_a_port_seaweedfs_holds():
@@ -380,7 +374,7 @@ def test_the_dataclasses_build_directly_and_answer_queries():
     )
     role = manifest.Role("r", "pc", "a", 8080)
     m = manifest.Manifest(r"C:\s", "", {"pc": host}, {"r": role}, {"chat": ("r",)}, (model, zip_))
-    assert host.admin_hop == "" and model.subdir == "models" and zip_.subdir == "cache"
+    assert model.subdir == "models" and zip_.subdir == "cache"
     assert m.for_host("pc") == [model, zip_]
     assert m.roles_on("pc") == [role] and m.llama_zips("pc") == [zip_]
     assert m.artifact("z") is zip_
