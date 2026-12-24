@@ -69,13 +69,19 @@ sizes only. `missing` or `bad-hash` on another PC: send the file again from this
 python scripts/serve.py status
 ```
 
-Each role should say `"listening": true`. If one does not, and D2R is not running:
+Each role but `main` should say `"listening": true`. `main` is off until you start it, because
+it holds about 7 GB of this PC's memory; chat uses `fallback` until then:
 
 ```powershell
 python scripts/serve.py start --role main
 ```
 
-A server starts by itself when its PC boots, and needs a few minutes to load its model:
+Once started it runs until the PC restarts, or until you stop it:
+
+```powershell
+python scripts/serve.py stop --role main
+```
+The other servers start by themselves when their PC boots. A server needs a few minutes to load its model:
 `python scripts/serve.py wait --role main` returns once it has, or says why it did not.
 If it keeps stopping, read `C:\offline-ai\logs\<role>.log` on its PC.
 
@@ -111,10 +117,11 @@ python scripts/healthcheck.py
 | --- | --- |
 | `ok` | it was tried just now and it works |
 | `not-yet-installed` | it was never put there; the rest works without it |
+| `off` | it runs only once you start it, and nobody has; the line has the command |
 | `fail` | it is installed and does not work; the line says why |
 
-The last line starts with `ok` when nothing installed fails. While D2R runs, `main` is a
-`fail` that says so, and that is expected.
+The last line starts with `ok` when nothing installed fails. `main` is `off` until you start
+it, and while D2R runs.
 
 ## Which tool for what
 
@@ -181,9 +188,12 @@ lists of their versions.
 
 ## When `main` is down
 
-**D2R is running.** This is on purpose: the game needs the graphics card. `main` stops
-within seconds of D2R starting, and comes back by itself after you quit, once the model
-has loaded again. Your tools need no change, because the router uses `fallback` meanwhile.
+**Nobody started it.** It is off after every restart of the PC, on purpose: step 3 has the
+command.
+
+**D2R is running.** This is on purpose: the game needs the graphics card. A running `main`
+stops within seconds of D2R starting, and comes back by itself after you quit, once the
+model has loaded again. Your tools need no change, because the router uses `fallback` meanwhile.
 
 **Answers are slow.** You are probably on `fallback`: a smaller model on a laptop
 processor, a few words a second. Ask shorter questions and attach fewer files. Open

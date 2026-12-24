@@ -164,7 +164,7 @@ Each listens on its host's Tailscale address only (`python scripts/serve.py` pri
 
 | Role | Host:port | Notes |
 | --- | --- | --- |
-| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **stopped while D2R runs**, so clients fall back |
+| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **off until started** (`autostart = false`; `serve.py start --role main`) and stopped while D2R runs, so clients fall back |
 | fallback | laptop:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
 | autocomplete | cpu-desktop:8012 | FIM, `/infill` |
 | embed | cpu-desktop:8013 | `/v1/embeddings` |

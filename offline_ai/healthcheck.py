@@ -1,9 +1,9 @@
 """Does each installed piece work, with no internet? Servers, router, client configs.
 
-Every check returns a `Result` in one of three states. A piece that was never put on its
-PC (weights not downloaded, a mirror not fetched) is `not-yet-installed`, which is not a
-failure; a piece that is there and does not work is `fail`. The mirrors' checks are in
-`offline_ai.mirror_check`.
+Every check returns a `Result` in one of four states. A piece that was never put on its
+PC (weights not downloaded, a mirror not fetched) is `not-yet-installed`, and a silent
+server whose role has `autostart = false` is `off`; neither is a failure. A piece that is
+there and does not work is `fail`. The mirrors' checks are in `offline_ai.mirror_check`.
 
 Requests go through `http.client`, which reads no proxy setting: nothing here leaves the
 LAN, whatever the PC is configured to do.
@@ -26,6 +26,7 @@ from offline_ai.manifest import CHAT, PLACEHOLDER, Manifest, Role, remote_path
 OK = "ok"
 FAIL = "fail"
 NOT_YET = "not-yet-installed"
+OFF = "off"
 
 QUICK = 5.0
 ANSWER = 300.0  # the CPU fallback reads a prompt slowly, and main may still be paging in
@@ -113,6 +114,9 @@ def why_silent(
     if missing := facts.get("missing"):
         names = ", ".join(PureWindowsPath(p).name for p in missing)
         return Result(name, NOT_YET, f"{role.host} lacks {names}")
+    if not role.autostart:
+        start = f"python scripts/serve.py start --role {role.name}"
+        return Result(name, OFF, f"runs only once started: {start}")
     if facts.get("yielding"):
         games = ", ".join(role.yield_to)
         return Result(name, FAIL, f"stopped on purpose while {games} runs; it restarts after")
@@ -223,10 +227,13 @@ def check_routing(m: Manifest, states: Mapping[str, str], http_call: Http = requ
     """One prompt through the router, whichever chat server ends up answering it."""
     name = f"router {CHAT_PATH}"
     reply = ask(clients.endpoint_url(m, CHAT), CHAT_PATH, CHAT, http_call)
-    none_installed = all(states.get(r.name) == NOT_YET for r in m.local_chain(CHAT))
+    found = {states.get(r.name) for r in m.local_chain(CHAT)}
+    none_installed = found == {NOT_YET}
     placeholder = reply.backend in m.providers and m.providers[reply.backend].kind == PLACEHOLDER
     if placeholder:
         # The router works and the clients get an answer, but no model gave it.
+        if OFF in found and found <= {OFF, NOT_YET}:
+            return Result(name, OFF, "only the placeholder answers: the chat model is off")
         if none_installed:
             return Result(name, NOT_YET, "only the placeholder answers: no chat model is installed")
         return Result(name, FAIL, "only the placeholder answered: every chat server is down")
@@ -259,7 +266,11 @@ def check_client(rel: str, text: str, known: Mapping[str, str]) -> Result:
     targets = list(dict.fromkeys(urlsplit(u).netloc for u in urls_in(data)))
     if unknown := [t for t in targets if t not in known]:
         return Result(name, FAIL, f"points at {', '.join(unknown)}, which models.toml has not")
-    for state, words in ((FAIL, "does not answer"), (NOT_YET, "is not installed yet")):
+    for state, words in (
+        (FAIL, "does not answer"),
+        (NOT_YET, "is not installed yet"),
+        (OFF, "is off until started"),
+    ):
         if hit := [t for t in targets if known[t] == state]:
             return Result(name, state, f"{', '.join(hit)} {words}")
     return Result(name, OK, f"parses; reaches {', '.join(targets)}" if targets else "parses")
@@ -276,7 +287,7 @@ def check_clients(folder: Path, known: Mapping[str, str]) -> list[Result]:
 
 
 def summary(results: Sequence[Result]) -> dict[str, Any]:
-    counts = {s: sum(r.state == s for r in results) for s in (OK, FAIL, NOT_YET)}
+    counts = {s: sum(r.state == s for r in results) for s in (OK, FAIL, NOT_YET, OFF)}
     return {
         "ok": counts[FAIL] == 0,
         "counts": counts,

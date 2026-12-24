@@ -87,6 +87,23 @@ def test_register_script_installs_launcher_firewall_and_system_task(real):
     assert "\n'@\nStop-ScheduledTask" in script
 
 
+def test_a_role_without_autostart_has_no_trigger_and_is_not_started(real):
+    """The owner wants `main` off by default (2026-12-24): registering it must not undo that."""
+    main = real.roles["main"]
+    assert main.autostart is False
+    script = serve.register_script(real, main)
+    assert "-AtStartup" not in script and "-Trigger" not in script
+    assert ".State -eq 'Running');" in script  # one running now is started again
+    assert "if ($run) { Start-ScheduledTask -TaskName $name }" in script
+    on = serve.register_script(real, replace(main, autostart=True))
+    assert "-Trigger (New-ScheduledTaskTrigger -AtStartup)" in on and "$run=$true;" in on
+
+
+def test_installing_llama_cpp_starts_again_only_what_was_running(real):
+    script = serve.install_script(real, "gpu-desktop")
+    assert "| Where-Object State -eq 'Running');$tasks | Stop-ScheduledTask" in script
+
+
 def test_quoted_values_cannot_close_the_here_string(real):
     """Every value enters the launcher through ps_quote, which doubles `'`: safe."""
     role = replace(real.roles["fallback"], args=("\n'@",))
@@ -141,6 +158,7 @@ def test_task_name_and_launcher_path(real):
     [
         (lambda d: d["roles"]["main"].update(priority="Realtime"), "priority 'Realtime'"),
         (lambda d: d["roles"]["main"].update(port=80), "outside 1024-65535"),
+        (lambda d: d["roles"]["main"].update(autostart="no"), "autostart must be true or false"),
         (lambda d: d["artifact"][3].pop("version"), "needs build cuda|cpu and a version"),
         (lambda d: d["artifact"][3].update(build="cpu", hosts=["far-pc"]), "no cpu llama.cpp zip"),
     ],
@@ -394,6 +412,25 @@ def test_wait_returns_once_the_model_has_loaded(cli, real, clock):
     assert clock.now == 195
 
 
+def test_wait_keeps_waiting_for_a_role_just_started_by_hand(cli, real, clock):
+    """Until llama-server opens its port, a role without autostart reads as off."""
+
+    def http(url, payload, timeout):
+        if clock.now < 20:
+            raise OSError("refused")
+        return LOADED
+
+    probe = _probe(missing=[], yielding=False)
+    results = cli.wait_ready(real, [real.roles["main"]], None, http, probe)
+    assert results[0]["result"] == {"ready": True} and clock.now == 20
+
+
+def test_loading_is_false_only_when_nothing_was_started(cli):
+    on, off = {"result": {"started": True}}, {"result": {"started": False}}
+    assert cli.loading([off, on]) and cli.loading([{"result": {"task": True}}])
+    assert not cli.loading([off])
+
+
 def test_wait_gives_up_at_its_limit_and_says_why(cli, real, clock):
     results = cli.wait_ready(real, [real.roles["main"]], None, lambda *a: LOADING, _never_ssh)
     assert clock.now == cli.WAIT_LIMIT
@@ -418,7 +455,12 @@ def test_only_an_action_that_leaves_a_model_loading_names_the_wait(cli):
 
 
 @pytest.mark.parametrize(
-    ("result", "hinted"), [({"registered": "x"}, True), ({"error": "x"}, False)]
+    ("result", "hinted"),
+    [
+        ({"registered": "x", "started": True}, True),
+        ({"registered": "x", "started": False}, False),
+        ({"error": "x"}, False),
+    ],
 )
 def test_main_names_the_wait_after_a_register_that_worked(cli, monkeypatch, capsys, result, hinted):
     row = {"target": "main", "host": "h", "result": result}
