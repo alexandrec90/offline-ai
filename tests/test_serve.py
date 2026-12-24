@@ -215,7 +215,7 @@ def test_the_launcher_ends_its_server_and_itself_when_asked(real, tmp_path):
     launcher = tmp_path / "main.ps1"
     launcher.write_text(text.replace("$ip = '100.64.0.1'", "$ip = '127.0.0.1'"), encoding="utf-8")
     argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(launcher)]
-    with subprocess.Popen(argv, stdout=subprocess.DEVNULL) as proc:
+    with subprocess.Popen(argv, stdout=subprocess.DEVNULL) as proc:  # noqa: S603 - the launcher this test wrote
         try:
             pid_file, deadline = Path(serve.pid_path(m, role)), time.monotonic() + 30
             while not pid_file.exists() and time.monotonic() < deadline:
@@ -225,7 +225,7 @@ def test_the_launcher_ends_its_server_and_itself_when_asked(real, tmp_path):
             assert proc.wait(10) == 0
             assert not Path(serve.ask_path(m, role)).exists()
         finally:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)  # noqa: S607 - taskkill from PATH
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)  # noqa: S603, S607 - taskkill from PATH, on this test's own process
 
 
 @pytest.mark.local  # Windows PowerShell, which the CI runner has not got
@@ -238,7 +238,7 @@ def test_kill_script_ends_only_a_llama_server_named_in_the_pid_file(real, tmp_pa
     shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", fake)
     script = serve.kill_script(m, role) + remote.emit("@{ok=$true}")
     for exe, killed in ((str(fake), True), ("ping", False)):
-        with subprocess.Popen([exe, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL) as proc:
+        with subprocess.Popen([exe, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL) as proc:  # noqa: S603 - ping, or this test's copy of it
             Path(serve.pid_path(m, role)).write_text(f"{proc.pid}\n", encoding="utf-8")
             try:
                 assert remote.run_ps(remote.Here(), script, 60) == {"ok": True}
