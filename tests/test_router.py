@@ -458,15 +458,17 @@ def test_install_on_another_pc_copies_both_files_then_registers(cli, real):
     ]
 
 
-def test_install_here_copies_locally_and_registers_through_the_hop(
+def test_install_here_copies_locally_and_registers_as_administrator(
     cli, real, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(router_deploy, "run_dir", lambda m: str(tmp_path / "run"))
     fake = FakeClient()
     cli.install_one(real, "gpu-desktop", "gpu-desktop", fake)
     assert (tmp_path / "run" / "router.py").exists()
-    assert not any(c[0] == "scp" for c in fake.calls)
-    assert fake.calls[-1][len(remote.SSH_OPTS) + 1] == "thin-laptop"
+    cli.act(real, "status", ["gpu-desktop"], "gpu-desktop", fake)
+    install, status = fake.calls
+    assert install[0] == status[0] == "powershell", "nothing on this PC goes over SSH"
+    assert "-Verb RunAs" in install[-1] and "-Verb RunAs" not in " ".join(status)
 
 
 def test_act_reports_a_failed_copy_and_a_stopped_router(cli, real):

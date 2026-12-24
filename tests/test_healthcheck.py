@@ -95,7 +95,7 @@ def test_guarded_turns_a_crash_into_that_checks_failure():
 
 
 def test_probe_script_lists_the_files_and_the_games(real):
-    main = real.roles["main"]
+    main = replace(real.roles["main"], yield_to=("D2R.exe",))
     script = healthcheck.probe_script(real, main)
     assert real.artifact(main.model).file in script
     assert "llama-server.exe" in script and "main.ps1" in script
@@ -113,7 +113,7 @@ def test_probe_script_lists_the_files_and_the_games(real):
     ],
 )
 def test_a_silent_server_is_explained(real, reply, state, words):
-    main = replace(real.roles["main"], autostart=True)
+    main = replace(real.roles["main"], autostart=True, yield_to=("D2R.exe",))
     got = healthcheck.why_silent(
         real, main, "thin-laptop", OSError("refused"), lambda argv, t: reply
     )

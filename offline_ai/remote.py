@@ -5,19 +5,24 @@ and Windows PowerShell: no Python, no checkout. A script is sent base64-encoded
 (`-EncodedCommand`), so no shell between here and there can mangle its quoting, and
 reports back one marker line of JSON among whatever noise SSH prints.
 
-Admin on *this* PC: the GPU desktop refuses SSH from itself and its own token is not
-elevated, so a host with `admin_hop` is reached by SSHing to the hop and back. An SSH
-login gets a full admin token. Hosts are named by alias; the SSH target of each, and of
-its hop, comes from the local identity file (`Host.ssh_target`).
+*This* PC is never reached over SSH, nor by way of another PC, which may be off: a script
+runs here directly (`Here`), and one that needs an administrator asks for one at the
+Windows prompt (`Elevated`). An SSH login on another PC already has a full admin token.
+Hosts are named by alias; the SSH target of each comes from the local identity file
+(`Host.ssh_target`).
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import subprocess
+import tempfile
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from offline_ai.manifest import Manifest
 
@@ -66,41 +71,79 @@ def parse_marker(output: str) -> object:
 
 @dataclass(frozen=True)
 class Route:
-    """How to reach one host: an SSH target, maybe through a hop."""
+    """How to reach one host: an SSH target."""
 
     target: str
-    hop: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"ssh {self.target}"
 
     def argv(self, command: str) -> list[str]:
-        if self.hop:
-            inner = " ".join(["ssh", *SSH_OPTS, self.target, command])
-            return ["ssh", *SSH_OPTS, self.hop, inner]
         return ["ssh", *SSH_OPTS, self.target, command]
 
     def scp_argv(self, local: str, remote: str) -> list[str]:
-        if self.hop:
-            raise RemoteError("copying to this PC through a hop is never needed: it is local")
         return ["scp", "-q", *SSH_OPTS, local, f"{self.target}:{remote}"]
 
 
 class Here(Route):
-    """This PC with no SSH, for a script that needs no admin token: the hop may be off."""
+    """This PC, with this account's ordinary rights."""
 
     def __init__(self) -> None:
         super().__init__("this PC")
 
+    @property
+    def label(self) -> str:
+        return self.target
+
     def argv(self, command: str) -> list[str]:
         return command.split()  # `ps_command`'s words hold no spaces: the script is base64
 
+    def scp_argv(self, local: str, remote: str) -> list[str]:
+        raise RemoteError("copying to this PC needs no scp: it is local")
 
-def route(manifest: Manifest, host: str, here: str | None) -> Route:
-    """The way to `host` from `here`, with an admin token either way."""
-    h = manifest.hosts[host]
+
+class Elevated(Here):
+    """This PC, as administrator: Windows asks the person, and a refusal is an error.
+
+    An elevated process cannot hand its output back through a pipe, so it writes a file.
+    The script goes in through one too, which any program of this account could rewrite
+    while the prompt is up: the elevated side runs it only if its hash still matches.
+    """
+
+    def argv(self, command: str) -> list[str]:
+        encoded = command.split()[-1]
+        folder = Path(tempfile.gettempdir()) / f"offline-ai-{uuid.uuid4().hex}"
+        script, out = ps_quote(str(folder / "script.txt")), ps_quote(str(folder / "out.txt"))
+        digest = hashlib.sha256(encoded.encode("ascii")).hexdigest()
+        inner = (
+            f"$t=[IO.File]::ReadAllText({script});"
+            "$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create()"
+            ".ComputeHash([Text.Encoding]::ASCII.GetBytes($t))).Replace('-','');"
+            f"if ($h -ne '{digest}') {{exit 3}};"
+            "$s=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($t));"
+            "$r=try {& ([scriptblock]::Create($s))} catch {$_.Exception.Message};"
+            f"[IO.File]::WriteAllLines({out},[string[]]@($r))"
+        )
+        outer = (
+            "$ErrorActionPreference='Stop';"
+            f"New-Item -ItemType Directory -Path {ps_quote(str(folder))} | Out-Null;"
+            f"try {{[IO.File]::WriteAllText({script},'{encoded}');"
+            "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
+            f"'-NoProfile -NonInteractive -EncodedCommand {encode_ps(inner)}';"
+            f"Get-Content -LiteralPath {out}}}"
+            " catch {" + emit("@{error='not run as administrator: ' + $_.Exception.Message}") + "}"
+            f" finally {{Remove-Item -LiteralPath {ps_quote(str(folder))} -Recurse -Force}}"
+        )
+        return ["powershell", "-NoProfile", "-NonInteractive", "-Command", outer]
+
+
+def route(manifest: Manifest, host: str, here: str | None, admin: bool = False) -> Route:
+    """The way to `host` from `here`. `admin`: the script needs an administrator, which
+    an SSH login is anyway and this PC has to ask for."""
     if host != here:
-        return Route(h.ssh_target)
-    if not h.admin_hop:
-        raise RemoteError(f"{host} is this PC and has no admin_hop in models.toml")
-    return Route(h.ssh_target, manifest.hosts[h.admin_hop].ssh_target)
+        return Route(manifest.hosts[host].ssh_target)
+    return Elevated() if admin else Here()
 
 
 def run_cmd(argv: list[str], timeout: float) -> tuple[int, str]:
@@ -125,4 +168,4 @@ def run_ps(rt: Route, script: str, timeout: float, runner: Runner = run_cmd) -> 
         return parse_marker(output)
     except ValueError:
         tail = " ".join(output.strip().splitlines()[-2:])[:300]
-        raise RemoteError(f"ssh {rt.target} exit {code}: {tail}") from None
+        raise RemoteError(f"{rt.label} exit {code}: {tail}") from None

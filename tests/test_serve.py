@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import re
+import shutil
+import subprocess
+import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from conftest import load_script, manifest_data
@@ -48,11 +54,11 @@ def test_install_dir_is_versioned_per_build(real):
     assert serve.server_exe(real, "laptop").endswith(r"b13269-cpu\llama-server.exe")
 
 
-def test_every_script_fits_one_command_line_even_through_the_hop(real):
+def test_every_script_fits_one_command_line_even_elevated(real):
     here = "gpu-desktop"
     for role in real.roles.values():
-        rt = remote.route(real, role.host, here)
-        for script in (serve.register_script(real, role), serve.control_script(role, "status")):
+        rt = remote.route(real, role.host, here, admin=True)
+        for script in (serve.register_script(real, role), serve.control_script(real, role, "stop")):
             argv = rt.argv(remote.ps_command(script))
             assert len(argv[-1]) < 32_000, role.name
     for host in {r.host for r in real.roles.values()}:
@@ -65,9 +71,34 @@ def test_command_line_quotes_spaces_and_refuses_double_quotes():
         serve.command_line(['a"b'])
 
 
-def test_launcher_yields_to_d2r_and_waits_for_the_ip(real):
-    text = serve.launcher_script(real, real.roles["main"])
-    assert "$yield = @('D2R')" in text
+def test_no_program_unloads_main(real):
+    """The owner starts and stops it, and wants no exception for a game (2026-12-24)."""
+    assert "$yield = @()" in serve.launcher_script(real, real.roles["main"])
+
+
+def test_a_persons_own_task_runs_as_them_with_ordinary_rights(real):
+    """As SYSTEM, a launcher any program can edit plus a start needing no prompt would
+    hand every program administrator rights."""
+    script = serve.register_script(real, real.roles["main"])
+    who = serve.principal_args(real.roles["main"])
+    assert who == "-UserId $env:USERNAME -LogonType S4U -RunLevel Limited" and who in script
+    assert "SYSTEM" not in script and "Highest" not in script
+    assert "(A;;GRGX;;;' + $sid + ')" in serve.grant_script(real.roles["main"])
+    assert serve.grant_script(real.roles["main"]) in script
+    assert "'SYSTEM'" in serve.principal_args(real.roles["embed"])
+    assert serve.grant_script(real.roles["embed"]) == ""
+
+
+def test_needs_admin_only_to_change_what_is_installed_or_touch_a_system_task(real):
+    main, embed = real.roles["main"], real.roles["embed"]
+    assert not any(serve.needs_admin(main, a) for a in ("start", "stop", "status"))
+    assert all(serve.needs_admin(main, a) for a in ("install", "register", "remove"))
+    assert serve.needs_admin(embed, "status")
+
+
+def test_launcher_yields_to_a_named_program_and_waits_for_the_ip(real):
+    text = serve.launcher_script(real, replace(real.roles["main"], yield_to=("Game.exe",)))
+    assert "$yield = @('Game')" in text
     assert "$ip = '100.64.0.1'" in text and "Get-NetIPAddress" in text
     assert "$priority = 'BelowNormal'" in text
     assert r"C:\offline-ai\llama.cpp\b13269-cuda\llama-server.exe" in text
@@ -136,13 +167,89 @@ def test_install_script_is_idempotent_and_names_the_zips(real):
     ],
 )
 def test_control_script(real, action, needle):
-    script = serve.control_script(real.roles["main"], action)
+    script = serve.control_script(real, real.roles["main"], action)
     assert needle in script and "'offline-ai-main'" in script and remote.MARKER in script
+
+
+def test_stop_finds_the_server_by_the_pid_its_launcher_wrote(real):
+    """Seen 2026-12-24: with no administrator the command line is hidden, so stop matched
+    nothing, said ok, and left 7 GB in use."""
+    main = real.roles["main"]
+    path = serve.pid_path(real, main)
+    assert path == r"C:\offline-ai\logs\main.pid"
+    assert f"Set-Content -LiteralPath '{path}' -Value $p.Id" in serve.launcher_script(real, main)
+    assert f"$f='{path}'" in serve.kill_script(real, main)
+    stop = serve.control_script(real, main, "stop")
+    assert serve.kill_script(real, main) in stop
+    assert "did not stop" in stop and "still answers" in stop
+
+
+def test_a_persons_stop_asks_the_launcher_before_it_ends_the_task(real):
+    """Windows refused the person's own account to end the server (2026-12-24)."""
+    main, embed = real.roles["main"], real.roles["embed"]
+    ask = serve.ask_script(real, main)
+    path = serve.ask_path(real, main)
+    assert f"$ask='{path}'" in ask and f"$ask = '{path}'" in serve.launcher_script(real, main)
+    stop = serve.control_script(real, main, "stop")
+    assert stop.index(ask) < stop.index("Stop-ScheduledTask") < stop.index("$k=@(")
+    assert serve.ask_script(real, embed) == "", "an administrator stops a SYSTEM role directly"
+
+
+def test_start_refuses_a_second_copy_beside_a_leftover_server(real):
+    start = serve.start_script(real, real.roles["main"])
+    assert serve.alive_script(real, real.roles["main"]) in start
+    assert "register --role main clears it" in start
+    assert serve.start_script(real, real.roles["embed"]).startswith("Start-ScheduledTask")
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_the_launcher_ends_its_server_and_itself_when_asked(real, tmp_path):
+    """The real launcher around a harmless program named llama-server.exe."""
+    fake = tmp_path / "llama-server.exe"
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", fake)
+    m = replace(real, store_root=str(tmp_path))
+    role = real.roles["main"]
+    text = serve.launcher_script(m, role)
+    text = text.replace(serve.server_exe(m, role.host), str(fake))
+    text = re.sub(r"\$argline = .*", "$argline = '-n 60 127.0.0.1'", text)
+    launcher = tmp_path / "main.ps1"
+    launcher.write_text(text.replace("$ip = '100.64.0.1'", "$ip = '127.0.0.1'"), encoding="utf-8")
+    argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(launcher)]
+    with subprocess.Popen(argv, stdout=subprocess.DEVNULL) as proc:
+        try:
+            pid_file, deadline = Path(serve.pid_path(m, role)), time.monotonic() + 30
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.2)
+            script = serve.ask_script(m, role) + remote.emit("@{alive=[bool](Alive)}")
+            assert remote.run_ps(remote.Here(), script, 60) == {"alive": False}
+            assert proc.wait(10) == 0
+            assert not Path(serve.ask_path(m, role)).exists()
+        finally:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)  # noqa: S607 - taskkill from PATH
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_kill_script_ends_only_a_llama_server_named_in_the_pid_file(real, tmp_path):
+    """A stale pid that Windows has since given to another program is left alone."""
+    m = replace(real, store_root=str(tmp_path))
+    role = replace(real.roles["main"], port=65001)
+    (tmp_path / "logs").mkdir()
+    fake = tmp_path / "llama-server.exe"
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", fake)
+    script = serve.kill_script(m, role) + remote.emit("@{ok=$true}")
+    for exe, killed in ((str(fake), True), ("ping", False)):
+        with subprocess.Popen([exe, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL) as proc:
+            Path(serve.pid_path(m, role)).write_text(f"{proc.pid}\n", encoding="utf-8")
+            try:
+                assert remote.run_ps(remote.Here(), script, 60) == {"ok": True}
+                assert (proc.poll() is not None) is killed
+            finally:
+                proc.kill()
 
 
 def test_control_script_refuses_unknown_actions(real):
     with pytest.raises(ValueError):
-        serve.control_script(real.roles["main"], "explode")
+        serve.control_script(real, real.roles["main"], "explode")
 
 
 def test_task_name_and_launcher_path(real):
@@ -297,7 +404,20 @@ def test_plan_rows(cli, real):
     )
 
 
-def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real):
+def test_act_starts_this_pcs_model_with_no_ssh_and_no_prompt(cli, real):
+    calls = []
+
+    def runner(argv, timeout):
+        calls.append(argv)
+        return 0, remote.MARKER + json.dumps({"task": True})
+
+    for action in ("start", "stop", "status", "register"):
+        cli.act(real, action, [real.roles["main"]], "gpu-desktop", runner)
+    assert [c[0] for c in calls] == ["powershell"] * 4
+    assert ["-Verb RunAs" in " ".join(c) for c in calls] == [False, False, False, True]
+
+
+def test_act_installs_once_per_host_and_reaches_only_other_pcs_over_ssh(cli, real):
     calls = []
 
     def runner(argv, timeout):
@@ -311,16 +431,14 @@ def test_act_routes_this_pc_through_its_hop_and_installs_once_per_host(cli, real
         "gpu-desktop",
         "laptop",
     ]
-    hub_call = next(a for a, _ in calls if "me@100.64.0.1" in a[-1])
-    assert hub_call[len(remote.SSH_OPTS) + 1] == "thin-laptop"
+    assert sorted(a[0] for a, _ in calls) == ["powershell", "ssh", "ssh"]
     assert all(t == cli.TIMEOUTS["install"] for _, t in calls)
     assert cli.failed(results) == []
 
 
 def test_act_collects_errors_without_stopping(cli, real):
     def runner(argv, timeout):
-        script = _decode(argv) if "me@" not in argv[-1] else ""
-        if "offline-ai-embed" in script:
+        if argv[0] == "ssh" and "offline-ai-embed" in _decode(argv):
             return 255, "ssh: connect timed out"
         return 0, remote.MARKER + json.dumps({"task": True, "state": "Running", "listening": True})
 

@@ -11,9 +11,11 @@ so a host needs no Python. Per role it installs:
   starts `llama-server` bound to that IP alone, stops it while a `yield_to` program
   runs (a game on the GPU desktop), restarts it after a crash with a back-off, and keeps the
   last two stderr logs under `<store>\\logs`;
-- a **SYSTEM scheduled task** `offline-ai-<role>` that starts the launcher at boot (a role
-  with `autostart = false` has no trigger: it runs only once `serve.py start` starts it),
-  survives a laptop on battery, and has no time limit;
+- a **scheduled task** `offline-ai-<role>` that runs the launcher, survives a laptop on
+  battery, and has no time limit. It starts at boot as SYSTEM. A role with
+  `autostart = false` has no trigger and runs as the person's own account with ordinary
+  rights, so that person can start and stop it with no administrator prompt. It must not
+  be SYSTEM: the launcher is a file any program of that account may edit;
 - a **firewall rule** opening the port to the Tailscale range (100.64.0.0/10) only.
 """
 
@@ -28,6 +30,7 @@ from offline_ai.manifest import LLAMA_CPP, Artifact, Manifest, Role, remote_path
 TASK_PREFIX = "offline-ai-"
 TAILSCALE_RANGE = "100.64.0.0/10"
 ACTIONS = ("start", "stop", "status", "remove")
+ADMIN_ACTIONS = ("install", "register", "remove")  # they change tasks and firewall rules
 
 
 def install_dir(manifest: Manifest, host: str) -> str:
@@ -160,6 +163,8 @@ $events = Join-Path $logdir '{role}.events.log'
 New-Item -ItemType Directory -Force -Path $logdir | Out-Null
 function Note($m) {{ Add-Content -LiteralPath $events -Value ((Get-Date -Format s) + ' ' + $m) }}
 function Busy {{ if ($yield.Count -eq 0) {{ return $null }}; Get-Process -Name $yield -ErrorAction SilentlyContinue | Select-Object -First 1 }}
+$ask = {askfile}
+Remove-Item -LiteralPath $ask -ErrorAction SilentlyContinue
 Note 'launcher up'
 while ($true) {{
   $game = Busy
@@ -168,12 +173,14 @@ while ($true) {{
   if (Test-Path -LiteralPath $log) {{ Move-Item -LiteralPath $log -Destination ($log + '.1') -Force }}
   $started = Get-Date
   $p = Start-Process -FilePath $exe -ArgumentList $argline -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput ($log + '.out')
+  Set-Content -LiteralPath {pidfile} -Value $p.Id
   try {{ $p.PriorityClass = $priority }} catch {{}}
   Note ('started pid ' + $p.Id)
   while (-not $p.HasExited) {{
     $game = Busy
     if ($game) {{ Note ('yielding to ' + $game.Name); Stop-Process -Id $p.Id -Force; break }}
-    Start-Sleep -Seconds 5
+    if (Test-Path -LiteralPath $ask) {{ Stop-Process -Id $p.Id -Force; $p.WaitForExit(); Remove-Item -LiteralPath $ask; Note 'stopped on request'; exit 0 }}
+    Start-Sleep -Seconds 2
   }}
   $p.WaitForExit()
   Note ('exited with ' + $p.ExitCode)
@@ -194,6 +201,8 @@ def launcher_script(manifest: Manifest, role: Role) -> str:
         yield_names=names,
         priority=q(role.priority),
         logdir=q(str(store / "logs")),
+        pidfile=q(pid_path(manifest, role)),
+        askfile=q(ask_path(manifest, role)),
     )
 
 
@@ -201,11 +210,97 @@ def launcher_path(manifest: Manifest, role: Role) -> str:
     return str(PureWindowsPath(manifest.store_root) / "run" / f"{role.name}.ps1")
 
 
-def _kill_port(port: int) -> str:
+def pid_path(manifest: Manifest, role: Role) -> str:
+    """Where the launcher writes its server's process id."""
+    return str(PureWindowsPath(manifest.store_root) / "logs" / f"{role.name}.pid")
+
+
+def ask_path(manifest: Manifest, role: Role) -> str:
+    """The file whose appearance asks the role's launcher to stop its server and end."""
+    return str(PureWindowsPath(manifest.store_root) / "logs" / f"{role.name}.stop")
+
+
+def alive_script(manifest: Manifest, role: Role) -> str:
+    """`$pidf`, and `Alive`: whether the process the launcher last started still runs."""
     return (
-        "Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\" -ErrorAction SilentlyContinue"
+        f"$pidf={remote.ps_quote(pid_path(manifest, role))};"
+        "function Alive {if (-not (Test-Path -LiteralPath $pidf)) {return $false};"
+        "$i=[int](Get-Content -LiteralPath $pidf -TotalCount 1);"
+        "(Get-Process -Id $i -ErrorAction SilentlyContinue).Name -eq 'llama-server'};"
+    )
+
+
+def ask_script(manifest: Manifest, role: Role) -> str:
+    """Have the launcher end its server, before its task is stopped. Windows refuses a
+    person without an administrator token to end it, even one running as themselves;
+    its own parent may. A SYSTEM role is stopped by an administrator, who needs no help."""
+    if role.autostart:
+        return ""
+    return (
+        alive_script(manifest, role) + f"$ask={remote.ps_quote(ask_path(manifest, role))};"
+        "if (Alive) {Set-Content -LiteralPath $ask -Value 1;"
+        "for ($n=0;$n -lt 60 -and (Alive);$n++) {Start-Sleep -Milliseconds 250};"
+        "Remove-Item -LiteralPath $ask -ErrorAction SilentlyContinue};"
+    )
+
+
+def start_script(manifest: Manifest, role: Role) -> str:
+    """Start the task, but never a second copy beside a server that outlived its launcher:
+    two of them fill this PC's memory."""
+    start = f"Start-ScheduledTask -TaskName {remote.ps_quote(task_name(role))};"
+    if role.autostart:
+        return start
+    return (
+        alive_script(manifest, role)
+        + f"if ((Alive) -and (Get-ScheduledTask -TaskName {remote.ps_quote(task_name(role))}).State -ne 'Running')"
+        " {throw 'a server from before still runs with nothing in charge of it;"
+        f" python scripts/serve.py register --role {role.name} clears it'}};" + start
+    )
+
+
+def kill_script(manifest: Manifest, role: Role) -> str:
+    """End the role's server, or throw: stopping its task leaves the server running.
+
+    Without an administrator Windows shows no command line for it, so the port in that
+    alone finds nothing; the launcher's pid file does, checked to be a llama-server still.
+    """
+    port = role.port
+    return (
+        "$k=@(Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\" -ErrorAction SilentlyContinue"
         f" | Where-Object {{ $_.CommandLine -like '*--port {port} *' -or $_.CommandLine -like '*--port {port}' }}"
-        " | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };"
+        " | ForEach-Object { $_.ProcessId });"
+        f"$f={remote.ps_quote(pid_path(manifest, role))};"
+        "if (Test-Path -LiteralPath $f) {$k+=[int](Get-Content -LiteralPath $f -TotalCount 1)};"
+        "$k=@($k | Where-Object { (Get-Process -Id $_ -ErrorAction SilentlyContinue).Name -eq 'llama-server' }"
+        " | Select-Object -Unique);"
+        "foreach ($i in $k) {Stop-Process -Id $i -Force;"
+        "Wait-Process -Id $i -Timeout 20 -ErrorAction SilentlyContinue;"
+        "if (Get-Process -Id $i -ErrorAction SilentlyContinue) {throw ('llama-server ' + $i + ' did not stop')}};"
+    )
+
+
+def needs_admin(role: Role, action: str) -> bool:
+    """Whether `action` needs an administrator: always for a SYSTEM task, which nobody
+    else can even see, and for a person's own task only to change what is installed."""
+    return role.autostart or action in ADMIN_ACTIONS
+
+
+def principal_args(role: Role) -> str:
+    """Who the role's task runs as. S4U: no stored password, no window, no logon needed."""
+    if role.autostart:
+        return "-UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest"
+    return "-UserId $env:USERNAME -LogonType S4U -RunLevel Limited"
+
+
+def grant_script(role: Role) -> str:
+    """Let the person's account read and run (and so stop) its own role's task."""
+    if role.autostart:
+        return ""
+    return (
+        "$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
+        "$sv=New-Object -ComObject Schedule.Service;$sv.Connect();"
+        "$sv.GetFolder('\\').GetTask($name).SetSecurityDescriptor("
+        "'D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;' + $sid + ')',0);"
     )
 
 
@@ -229,23 +324,24 @@ def register_script(manifest: Manifest, role: Role) -> str:
         # newline after its close ends the statement.
         "Set-Content -LiteralPath $launcher -Encoding UTF8 -Value @'\n" + launcher + "\n'@\n"
         "Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue;"
-        + _kill_port(role.port)
+        + kill_script(manifest, role)
         + "Remove-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue;"
         f"New-NetFirewallRule -DisplayName $name -Direction Inbound -Protocol TCP -LocalPort {role.port}"
         f" -RemoteAddress {TAILSCALE_RANGE} -Action Allow -Profile Any | Out-Null;"
         "$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument"
         " ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $launcher + '\"');"
-        "$pr=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;"
+        f"$pr=New-ScheduledTaskPrincipal {principal_args(role)};"
         "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
         " -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)"
         " -StartWhenAvailable -MultipleInstances IgnoreNew;"
         f"Register-ScheduledTask -TaskName $name -Action $a{trigger} -Principal $pr -Settings $s -Force | Out-Null;"
-        "if ($run) { Start-ScheduledTask -TaskName $name };"
+        + grant_script(role)
+        + "if ($run) { Start-ScheduledTask -TaskName $name };"
         + remote.emit("@{registered=$name;launcher=$launcher;started=[bool]$run}")
     )
 
 
-def control_script(role: Role, action: str) -> str:
+def control_script(manifest: Manifest, role: Role, action: str) -> str:
     """start, stop, status or remove one role's task on its host."""
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r}")
@@ -256,11 +352,15 @@ def control_script(role: Role, action: str) -> str:
         + remote.emit("@{task=[bool]$t;state=[string]$t.State;listening=$l}")
     )
     body = {
-        "start": f"Start-ScheduledTask -TaskName {name};",
-        "stop": f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
-        + _kill_port(role.port),
+        "start": start_script(manifest, role),
+        "stop": ask_script(manifest, role) + f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
+        + kill_script(manifest, role)
+        # Its port outlives it by a moment; still open after that, something else has it.
+        + f"for ($n=0;$n -lt 20 -and (Get-NetTCPConnection -LocalPort {role.port} -State Listen"
+        " -ErrorAction SilentlyContinue);$n++) {Start-Sleep -Milliseconds 250};"
+        f"if ($n -eq 20) {{throw 'stopped the task, but port {role.port} still answers'}};",
         "remove": f"Stop-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue;"
-        + _kill_port(role.port)
+        + kill_script(manifest, role)
         + f"Unregister-ScheduledTask -TaskName {name} -Confirm:$false -ErrorAction SilentlyContinue;"
         f"Remove-NetFirewallRule -DisplayName {name} -ErrorAction SilentlyContinue;",
         "status": "",

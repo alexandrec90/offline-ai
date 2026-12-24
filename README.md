@@ -41,7 +41,7 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   integrity.py           presence / size / sha256 with a per-store hash cache
   fetch.py               plan, resumable Range download, rate cap, window, yield-to-game
   verify.py              local and over-SSH (PowerShell, no remote Python) checks
-  remote.py              SSH + encoded PowerShell to any PC; admin on this PC via a hop
+  remote.py              SSH + encoded PowerShell to any PC; admin on this PC via the Windows prompt
   distribute.py          hub -> each PC over the LAN, hashed on arrival
   serve.py               llama-server flags per role; install / launcher / task / firewall PowerShell
   router.py              one-file stdlib failover proxy, copied to each client PC
@@ -164,7 +164,7 @@ Each listens on its host's Tailscale address only (`python scripts/serve.py` pri
 
 | Role | Host:port | Notes |
 | --- | --- | --- |
-| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **off until started** (`autostart = false`; `serve.py start --role main`) and stopped while D2R runs, so clients fall back |
+| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **off until started** (`autostart = false`; `serve.py start --role main`), so clients fall back; its task runs as the owner's own account, so starting and stopping it needs no administrator |
 | fallback | laptop:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
 | autocomplete | cpu-desktop:8012 | FIM, `/infill` |
 | embed | cpu-desktop:8013 | `/v1/embeddings` |
@@ -252,7 +252,7 @@ A model earns a role by beating today's on the same small tasks, not by its mode
    scored by keyword groups. The terminal shows pass/fail and seconds per task side by
    side, and tokens/s per target; `logs/eval.json` holds that and every answer.
    `--against` takes `router`, a role name, or a URL with `--against-model`. A `--go` run
-   is skipped while D2R runs, since `main` is stopped then (`--no-yield` overrides).
+   is skipped while D2R runs, so it does not slow the game (`--no-yield` overrides).
    Private tasks go in `evals/local/`, which git ignores and the eval loads too. Every
    task carries a `reference` answer, and a test holds each check to it.
 4. **Switch the role:** `model = "<id>"` under `[roles.main]` (or whichever), then

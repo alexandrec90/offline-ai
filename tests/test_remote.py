@@ -1,8 +1,9 @@
-"""`offline_ai.remote`: encoding, routing (with the admin hop) and the marker line."""
+"""`offline_ai.remote`: encoding, routing (this PC included) and the marker line."""
 
 from __future__ import annotations
 
 import base64
+import hashlib
 
 import pytest
 from conftest import manifest_data
@@ -53,7 +54,6 @@ def test_emit_and_parse_marker_among_ssh_noise():
 def _manifest():
     data = manifest_data()
     data["hosts"]["hub-pc"]["ssh"] = "me@100.1.1.1"
-    data["hosts"]["hub-pc"]["admin_hop"] = "far-pc"
     return manifest.parse(data)
 
 
@@ -64,32 +64,63 @@ def test_route_to_another_pc_is_direct():
     assert rt.scp_argv("C:/a", "C:/b") == ["scp", "-q", *remote.SSH_OPTS, "C:/a", "far-pc:C:/b"]
 
 
-def test_route_to_this_pc_hops_out_and_back_for_an_admin_token():
-    rt = remote.route(_manifest(), "hub-pc", "hub-pc")
-    assert rt == remote.Route("me@100.1.1.1", "far-pc")
-    argv = rt.argv("powershell -EncodedCommand X")
-    assert argv[:-1] == ["ssh", *remote.SSH_OPTS, "far-pc"]
-    assert argv[-1] == " ".join(
-        ["ssh", *remote.SSH_OPTS, "me@100.1.1.1", "powershell -EncodedCommand X"]
-    )
-    with pytest.raises(remote.RemoteError):
+@pytest.mark.parametrize("admin", [False, True])
+def test_route_to_this_pc_never_leaves_it(admin):
+    """It went out to the travel laptop and back, so with that off nothing here worked."""
+    rt = remote.route(_manifest(), "hub-pc", "hub-pc", admin)
+    assert isinstance(rt, remote.Elevated) is admin
+    argv = rt.argv(remote.ps_command("1"))
+    assert argv[0] == "powershell" and "ssh" not in " ".join(argv)
+    with pytest.raises(remote.RemoteError, match="local"):
         rt.scp_argv("a", "b")
 
 
-def test_the_hop_is_reached_by_its_own_ssh_target_not_its_alias():
+def test_another_pc_is_reached_by_its_ssh_target_not_its_alias():
     """Aliases (`thin-laptop`) resolve nowhere: SSH needs the identity file's target."""
     data = manifest_data()
-    data["hosts"]["hub-pc"]["admin_hop"] = "far-pc"
-    data["hosts"]["far-pc"]["ssh"] = "me@100.1.1.2"
-    rt = remote.route(manifest.parse(data), "hub-pc", "hub-pc")
-    assert rt.hop == "me@100.1.1.2"
     data["hosts"]["far-pc"] |= {"ssh": "", "hostname": "FAR-7"}
-    assert remote.route(manifest.parse(data), "far-pc", "hub-pc").target == "FAR-7"
+    assert remote.route(manifest.parse(data), "far-pc", "hub-pc", True).target == "FAR-7"
 
 
-def test_route_to_this_pc_without_a_hop_is_refused():
-    with pytest.raises(remote.RemoteError, match="no admin_hop"):
-        remote.route(manifest.parse(manifest_data()), "hub-pc", "hub-pc")
+def test_elevated_asks_windows_and_checks_the_script_it_is_handed():
+    encoded = remote.ps_command("Write-Output 1").split()[-1]
+    outer = remote.Elevated().argv(remote.ps_command("Write-Output 1"))[-1]
+    assert "-Verb RunAs -Wait" in outer and f"'{encoded}'" in outer
+    inner = _decode("x " + outer.split("-EncodedCommand ")[1].split("'")[0])
+    assert hashlib.sha256(encoded.encode()).hexdigest() in inner and "exit 3" in inner
+    assert '"' not in outer  # it is one argument on a command line
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_elevated_brings_the_result_back(monkeypatch):
+    """The real round trip, minus the prompt: `-Verb RunAs` is all that is taken out."""
+
+    def unprompted(argv, timeout):
+        return remote.run_cmd([a.replace("-Verb RunAs ", "") for a in argv], timeout)
+
+    script = "try {throw 'it''s \N{LATIN SMALL LETTER E WITH ACUTE}'} catch {"
+    script += remote.emit("@{error=$_.Exception.Message}") + "}"
+    out = remote.run_ps(remote.Elevated(), script, 60, unprompted)
+    assert isinstance(out, dict) and str(out["error"]).startswith("it's ")
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_a_prompt_nobody_approved_says_so():
+    """PowerShell's own error ends in two lines that name no reason."""
+
+    def refused(argv, timeout):
+        broken = [a.replace("Start-Process powershell", "throw 'canceled';") for a in argv]
+        return remote.run_cmd(broken, timeout)
+
+    out = remote.run_ps(remote.Elevated(), "1", 60, refused)
+    assert out == {"error": "not run as administrator: canceled"}
+
+
+def test_a_failure_names_where_it_happened():
+    with pytest.raises(remote.RemoteError, match="^this PC exit 1: canceled"):
+        remote.run_ps(remote.Elevated(), "1", 5, lambda a, t: (1, "canceled by the user"))
+    with pytest.raises(remote.RemoteError, match="^ssh far-pc exit 255"):
+        remote.run_ps(remote.Route("far-pc"), "1", 5, lambda a, t: (255, "refused"))
 
 
 def test_run_cmd_turns_a_missing_binary_into_exit_255(monkeypatch):
