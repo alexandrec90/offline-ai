@@ -11,7 +11,8 @@ so a host needs no Python. Per role it installs:
   starts `llama-server` bound to that IP alone, stops it while a `yield_to` program
   runs (a game on the GPU desktop), restarts it after a crash with a back-off, and keeps the
   last two stderr logs under `<store>\\logs`;
-- a **SYSTEM scheduled task** `offline-ai-<role>` that starts the launcher at boot,
+- a **SYSTEM scheduled task** `offline-ai-<role>` that starts the launcher at boot (a role
+  with `autostart = false` has no trigger: it runs only once `serve.py start` starts it),
   survives a laptop on battery, and has no time limit;
 - a **firewall rule** opening the port to the Tailscale range (100.64.0.0/10) only.
 """
@@ -126,7 +127,9 @@ def install_script(manifest: Manifest, host: str) -> str:
         "if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $want)) {"
         + remote.emit("@{changed=$false;dir=$dir}")
         + ";return};"
-        f"$tasks=@(Get-ScheduledTask -TaskName '{TASK_PREFIX}*' -ErrorAction SilentlyContinue);"
+        # Only what runs now is started again: a role that is off stays off.
+        f"$tasks=@(Get-ScheduledTask -TaskName '{TASK_PREFIX}*' -ErrorAction SilentlyContinue"
+        " | Where-Object State -eq 'Running');"
         "$tasks | Stop-ScheduledTask -ErrorAction SilentlyContinue;"
         "Get-Process llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ($dir + '*') }"
         " | Stop-Process -Force;"
@@ -212,8 +215,15 @@ def register_script(manifest: Manifest, role: Role) -> str:
         raise ValueError("launcher text would end the here-string early")
     path = launcher_path(manifest, role)
     name = task_name(role)
+    # Without autostart: no trigger, and started again only if it was running.
+    trigger = " -Trigger (New-ScheduledTaskTrigger -AtStartup)" if role.autostart else ""
+    wanted = (
+        "$true"
+        if role.autostart
+        else "((Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue).State -eq 'Running')"
+    )
     return _wrap(
-        f"$launcher={remote.ps_quote(path)};$name={remote.ps_quote(name)};"
+        f"$launcher={remote.ps_quote(path)};$name={remote.ps_quote(name)};$run={wanted};"
         "New-Item -ItemType Directory -Force -Path (Split-Path -Parent $launcher) | Out-Null;"
         # A here-string must open at the end of a line and close at the start of one; the
         # newline after its close ends the statement.
@@ -225,14 +235,13 @@ def register_script(manifest: Manifest, role: Role) -> str:
         f" -RemoteAddress {TAILSCALE_RANGE} -Action Allow -Profile Any | Out-Null;"
         "$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument"
         " ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $launcher + '\"');"
-        "$t=New-ScheduledTaskTrigger -AtStartup;"
         "$pr=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;"
         "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
         " -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)"
         " -StartWhenAvailable -MultipleInstances IgnoreNew;"
-        "Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Principal $pr -Settings $s -Force | Out-Null;"
-        "Start-ScheduledTask -TaskName $name;"
-        + remote.emit("@{registered=$name;launcher=$launcher}")
+        f"Register-ScheduledTask -TaskName $name -Action $a{trigger} -Principal $pr -Settings $s -Force | Out-Null;"
+        "if ($run) { Start-ScheduledTask -TaskName $name };"
+        + remote.emit("@{registered=$name;launcher=$launcher;started=[bool]$run}")
     )
 
 

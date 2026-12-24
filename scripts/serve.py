@@ -143,7 +143,7 @@ def wait_ready(
     results: list[dict[str, object]] = []
     for role in roles:
         found = healthcheck.check_role(m, role, here, http_call, runner)
-        if found.state == healthcheck.FAIL:
+        if found.state in (healthcheck.FAIL, healthcheck.OFF):  # OFF: perhaps just started
             while not (ready := is_ready(m, role, http_call)) and time.monotonic() < deadline:
                 time.sleep(WAIT_EVERY)
             if ready:
@@ -167,6 +167,11 @@ def wait_hint(action: str, roles: list[str], hosts: list[str]) -> str:
 
 def failed(results: list[dict[str, object]]) -> list[dict[str, object]]:
     return [r for r in results if not isinstance(r["result"], dict) or "error" in r["result"]]
+
+
+def loading(results: list[dict[str, object]]) -> bool:
+    """Whether the action left any server starting: `register` leaves an off one off."""
+    return any(not isinstance(r["result"], dict) or r["result"].get("started", True) for r in results)
 
 
 def write_log(payload: dict) -> None:
@@ -203,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     for r in results:
         print(f"{r['target']:16} {r['host']:16} {json.dumps(r['result'])}")
     print(f"{'ok' if not bad else 'PROBLEMS'}: {args.action}; see {LOG}")
-    if not bad and (hint := wait_hint(args.action, args.role, args.host)):
+    if not bad and loading(results) and (hint := wait_hint(args.action, args.role, args.host)):
         print(hint)
     return 1 if bad else 0
 

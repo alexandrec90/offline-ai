@@ -91,6 +91,7 @@ class Role:
     yield_to: tuple[str, ...] = ()
     args: tuple[str, ...] = ()  # this job's flags (slots, batch, --embedding), not the model's
     engine: str = "llama.cpp"
+    autostart: bool = True  # False: it runs only once someone starts it, never at boot
 
 
 PRIORITIES = {"Idle", "BelowNormal", "Normal", "AboveNormal"}
@@ -390,7 +391,11 @@ def _parse_role(name: str, table: dict[str, Any]) -> Role:
     for moved in ("chat_template", "gpu_layers", "n_cpu_moe"):
         if moved in table:
             raise ManifestError(f"{where}: {moved} belongs to the model's [[artifact]] entry")
+    autostart = table.get("autostart", True)
+    if not isinstance(autostart, bool):
+        raise ManifestError(f"{where}: autostart must be true or false, got {autostart!r}")
     return Role(
+        autostart=autostart,
         name=name,
         host=str(_require(table, "host", where)),
         model=str(_require(table, "model", where)),

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import socket
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from conftest import REPO_ROOT, load_script
 
 from offline_ai import clients, healthcheck, manifest, remote
-from offline_ai.healthcheck import FAIL, NOT_YET, OK, Reply, Result
+from offline_ai.healthcheck import FAIL, NOT_YET, OFF, OK, Reply, Result
 
 OPENAI = json.dumps({"choices": [{"message": {"content": " ready "}}]}).encode()
 ANTHROPIC = json.dumps({"content": [{"type": "text", "text": "ready"}]}).encode()
@@ -112,15 +113,36 @@ def test_probe_script_lists_the_files_and_the_games(real):
     ],
 )
 def test_a_silent_server_is_explained(real, reply, state, words):
+    main = replace(real.roles["main"], autostart=True)
+    got = healthcheck.why_silent(
+        real, main, "thin-laptop", OSError("refused"), lambda argv, t: reply
+    )
+    assert got.state == state and words in got.detail
+
+
+@pytest.mark.parametrize(
+    ("missing", "state", "words"),
+    [([], OFF, "serve.py start --role main"), (["m.gguf"], NOT_YET, "lacks m.gguf")],
+)
+def test_a_silent_server_that_does_not_start_itself_is_off_not_broken(real, missing, state, words):
+    reply = marker(missing=missing, yielding=True)
     got = healthcheck.why_silent(
         real, real.roles["main"], "thin-laptop", OSError("refused"), lambda argv, t: reply
     )
     assert got.state == state and words in got.detail
 
 
-def test_a_silent_external_server_is_not_probed_for_our_files(real):
-    from dataclasses import replace
+def test_check_routing_is_off_when_the_only_chat_model_installed_is(real):
+    def placeholder(url, payload, timeout):
+        return Reply(200, OPENAI, "placeholder")
 
+    off = {"main": OFF, "fallback": NOT_YET}
+    assert healthcheck.check_routing(real, off, placeholder).state == OFF
+    broken = {"main": OFF, "fallback": FAIL}
+    assert healthcheck.check_routing(real, broken, placeholder).state == FAIL
+
+
+def test_a_silent_external_server_is_not_probed_for_our_files(real):
     ollama = replace(real.roles["fallback"], engine="external", model="qwen2.5-coder:7b")
 
     def runner(argv, timeout):
@@ -288,7 +310,7 @@ def test_summary_and_format():
     rows = [Result("a", OK), Result("b", NOT_YET, "later")]
     assert healthcheck.summary(rows)["ok"] is True
     result = healthcheck.summary([*rows, Result("c", FAIL, "down")])
-    assert result["ok"] is False and result["counts"] == {OK: 1, FAIL: 1, NOT_YET: 1}
+    assert result["ok"] is False and result["counts"] == {OK: 1, FAIL: 1, NOT_YET: 1, OFF: 0}
     assert [p["name"] for p in result["problems"]] == ["c"]
     assert healthcheck.format_result(rows[1]).split() == [NOT_YET, "b", "later"]
 
