@@ -35,7 +35,7 @@ repos:
   # The same fixers `lint-fix.py` applies (no agent hook runs it today), so a human
   # commit and an agent commit converge instead of reformatting each other.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.0
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
