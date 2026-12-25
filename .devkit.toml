@@ -17,14 +17,14 @@ app = "offline_ai/"
 tests = "tests/"
 unit_tests = "tests"
 
-# The interpreter this project is pinned to — the same version `pyproject.toml`'s
-# `requires-python`, mypy and ruff's `target-version` carry. A lockfile pins the
-# packages but never the interpreter, so `worktree.py provision` built an ephemeral
-# box's .venv from whatever Python happened to run it — the workstation default,
-# which is a newer release than this on most machines. Keep this in step when you
-# move the version elsewhere.
+# The interpreter this project is pinned to — the same version every `python-version` in
+# `.github/workflows/` carries; move them together. `pyproject.toml`'s `requires-python`
+# is the floor instead, and mypy's `python_version` and ruff's `target-version` follow
+# that, not this. A lockfile pins the packages but never the interpreter, so without this
+# `worktree.py provision` would build an ephemeral box's .venv from whatever Python
+# happened to run it.
 [python]
-version = "3.12"
+version = "3.14"
 
 # How a finished session's work reaches the default branch. `direct` merges first: a PR
 # from `/land` (or Claude Code's built-in `/ship`) merges as soon as it opens, no hook
