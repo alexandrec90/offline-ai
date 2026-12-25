@@ -6,7 +6,7 @@ Offline local coding AI for the four home PCs: llama.cpp server, model manifest,
 
 | Layer | Choice |
 | --- | --- |
-| Language | Python 3.12 |
+| Language | Python 3.14 |
 | Tests | pytest |
 | Lint | ruff |
 

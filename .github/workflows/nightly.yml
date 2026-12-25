@@ -47,7 +47,7 @@ jobs:
         with:
           # Explicit at every call site: the action is copied from devkit verbatim
           # rather than rendered, so its own default cannot know this project's version.
-          python-version: "3.12"
+          python-version: "3.14"
       - name: Application suite
         id: application-suite
         run: uv run python scripts/run-tests.py

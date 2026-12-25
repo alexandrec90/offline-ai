@@ -32,6 +32,23 @@ updates:
           - "minor"
           - "patch"
 
+  # The revs `.pre-commit-config.yaml` pins. Not devkit's own: that one moves with the
+  # vendored files it is checked against, in the adoption's PR. Grouped by name, because
+  # Dependabot cannot read a rev's leading `v` as a version and leaves every such hook out
+  # of an `update-types` group. The cost: a hook's major arrives in the group too.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    assignees:
+      - alexandrec90
+    ignore:
+      - dependency-name: "*devkit*"
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+
   # The actions the workflows pin. Majors land as individual PRs, and auto-merge takes
   # each one the gate passes.
   - package-ecosystem: github-actions
