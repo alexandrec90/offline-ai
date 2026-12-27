@@ -90,6 +90,7 @@ scripts/run-tests.py::by_test_root
 scripts/run-tests.py::cap_failure_blocks
 scripts/run-tests.py::changed_paths
 scripts/run-tests.py::contracts_beyond
+scripts/run-tests.py::declared_reads
 scripts/run-tests.py::default_branch
 scripts/run-tests.py::desktop_sources
 scripts/run-tests.py::dotnet_sdk_missing
@@ -102,10 +103,12 @@ scripts/run-tests.py::frontend_run
 scripts/run-tests.py::frontend_sources
 scripts/run-tests.py::frontend_tier
 scripts/run-tests.py::harness_tier
+scripts/run-tests.py::is_read
 scripts/run-tests.py::note_friction
 scripts/run-tests.py::pinned_sdk
 scripts/run-tests.py::plain
 scripts/run-tests.py::provision_frontend
+scripts/run-tests.py::reading_tests
 scripts/run-tests.py::rerun_in_tree_venv
 scripts/run-tests.py::run_desktop
 scripts/run-tests.py::run_pytest
