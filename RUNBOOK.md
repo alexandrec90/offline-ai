@@ -76,6 +76,10 @@ it holds about 7 GB of this PC's memory; chat uses `fallback` until then:
 python scripts/serve.py start --role main
 ```
 
+It needs 7.5 GB of free memory on this PC. With less, it is not started, and the `error` on
+its line says how much is free: close some programs (a browser, Docker, a game) and run it
+again.
+
 Once started it runs until the PC restarts, or until you stop it:
 
 ```powershell
@@ -204,6 +208,8 @@ step 5:
 python scripts/serve.py stop --role main
 python scripts/serve.py start --role main
 ```
+
+If `start` says too little memory is free, close some programs and run it again (step 3).
 
 **Both are down.** Chat answers with a line starting `[offline-ai placeholder]` instead of
 a real answer, and autocomplete suggests nothing. Check that the laptop is on

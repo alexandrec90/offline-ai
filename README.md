@@ -164,7 +164,7 @@ Each listens on its host's Tailscale address only (`python scripts/serve.py` pri
 
 | Role | Host:port | Notes |
 | --- | --- | --- |
-| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **off until started** (`autostart = false`; `serve.py start --role main`), so clients fall back; its task runs as the owner's own account, so starting and stopping it needs no administrator |
+| main | gpu-desktop:8082 | not 8080, which SeaweedFS holds; `--fit` puts what fits on the 3060 Ti (1.5 GB kept free), the rest of the MoE experts in RAM; below-normal priority; **off until started** (`autostart = false`; `serve.py start --role main`), so clients fall back; `start` refuses with under 7.5 GB of memory free there (`min_free_gb`); its task runs as the owner's own account, so starting and stopping it needs no administrator |
 | fallback | laptop:8081 | CPU, 32k context like `main`, so a conversation survives the switch |
 | autocomplete | cpu-desktop:8012 | FIM, `/infill` |
 | embed | cpu-desktop:8013 | `/v1/embeddings` |
@@ -204,6 +204,12 @@ sampling (`args`). A role holds the host, port, threads, priority, VRAM margin a
 job's flags. So pointing `main` at another model is the one line `model = "gpt-oss-20b"`,
 then `python scripts/serve.py register --role main` (and `fetch.py`, which now fetches
 that model although it is marked optional). A role's own `ctx` overrides the model's.
+
+**A role may say how much memory it needs free.** With `min_free_gb`, `serve.py start`
+checks the hosting PC first and, when it has less, starts nothing, says so and exits 1. A
+role without it, or already running, is not checked. Change it when a role's model changes.
+`register` does not check: it restarts only a server it has just stopped, whose memory that
+freed.
 
 **Engines.** A role runs under `engine = "llama.cpp"` (the default), which `serve.py`
 installs and launches. `engine = "external"` is a server another app keeps, such as

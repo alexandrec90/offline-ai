@@ -244,18 +244,45 @@ def ask_script(manifest: Manifest, role: Role) -> str:
     )
 
 
-def start_script(manifest: Manifest, role: Role) -> str:
-    """Start the task, but never a second copy beside a server that outlived its launcher:
-    two of them fill this PC's memory."""
-    start = f"Start-ScheduledTask -TaskName {remote.ps_quote(task_name(role))};"
-    if role.autostart:
-        return start
+def memory_script(role: Role) -> str:
+    """Throw when the PC this runs on has less free memory than the role needs. The free
+    figure is rounded down, so it never reads as the amount that was asked for."""
+    if not role.min_free_gb:
+        return ""
+    need = f"{role.min_free_gb:g}"
     return (
-        alive_script(manifest, role)
-        + f"if ((Alive) -and (Get-ScheduledTask -TaskName {remote.ps_quote(task_name(role))}).State -ne 'Running')"
-        " {throw 'a server from before still runs with nothing in charge of it;"
-        f" python scripts/serve.py register --role {role.name} clears it'}};" + start
+        "$free=(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB;"  # KB to GB
+        f"if ($free -lt {need}) {{throw ('Only ' + [math]::Floor($free*10)/10 +"
+        f" ' GB of memory is free on {role.host} and the {role.name} model needs {need} GB,"
+        " so it was not started; closing programs on that PC makes room.')};"
     )
+
+
+def start_script(manifest: Manifest, role: Role) -> str:
+    """Start the task, but never a second copy beside a server that outlived its launcher
+    (two of them fill this PC's memory), nor a first one where there is no room for it.
+
+    A role already up, or whose launcher is, skips the memory check: its own memory is what
+    is missing from the free figure, and starting it again changes nothing.
+    `register_script` has no such check: it starts only what it has just stopped, whose
+    memory that gave back, and refusing there would turn off a model that was working.
+    """
+    name = remote.ps_quote(task_name(role))
+    start = f"Start-ScheduledTask -TaskName {name};"
+    memory = memory_script(role)
+    if role.autostart and not memory:
+        return start
+    script = alive_script(manifest, role) + (
+        f"$up=Alive;$on=(Get-ScheduledTask -TaskName {name}).State -eq 'Running';"
+    )
+    if not role.autostart:
+        script += (
+            "if ($up -and -not $on) {throw 'a server from before still runs with nothing in charge of it;"
+            f" python scripts/serve.py register --role {role.name} clears it'}};"
+        )
+    if memory:
+        script += f"if (-not $up -and -not $on) {{{memory}}};"
+    return script + start
 
 
 def kill_script(manifest: Manifest, role: Role) -> str:

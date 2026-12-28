@@ -20,6 +20,7 @@ on may have no `.venv` and no internet to build one, so the runtime needs Python
 from __future__ import annotations
 
 import copy
+import math
 import os
 import re
 import tomllib
@@ -91,6 +92,7 @@ class Role:
     args: tuple[str, ...] = ()  # this job's flags (slots, batch, --embedding), not the model's
     engine: str = "llama.cpp"
     autostart: bool = True  # False: it runs only once someone starts it, never at boot
+    min_free_gb: float = 0  # `serve.py start` refuses below this much free memory; 0: no check
 
 
 PRIORITIES = {"Idle", "BelowNormal", "Normal", "AboveNormal"}
@@ -375,6 +377,16 @@ def _check_endpoints(m: Manifest) -> None:
                 raise ManifestError(f"endpoints.{name}: {member!r} is no role or provider")
 
 
+def _parse_min_free(table: dict[str, Any], where: str) -> float:
+    if "min_free_gb" not in table:
+        return 0
+    value = table["min_free_gb"]
+    # A bool is an int to Python, and TOML can spell inf and nan.
+    if type(value) not in (int, float) or not 0 < value < math.inf:
+        raise ManifestError(f"{where}: min_free_gb must be a number above 0, got {value!r}")
+    return value
+
+
 def _parse_role(name: str, table: dict[str, Any]) -> Role:
     where = f"roles.{name}"
     priority = str(table.get("priority", "Normal"))
@@ -394,6 +406,7 @@ def _parse_role(name: str, table: dict[str, Any]) -> Role:
         raise ManifestError(f"{where}: autostart must be true or false, got {autostart!r}")
     return Role(
         autostart=autostart,
+        min_free_gb=_parse_min_free(table, where),
         name=name,
         host=str(_require(table, "host", where)),
         model=str(_require(table, "model", where)),
@@ -423,6 +436,11 @@ def _check_role(m: Manifest, role: Role) -> None:
     where = f"roles.{role.name}"
     if role.host not in m.hosts:
         raise ManifestError(f"{where}: unknown host {role.host!r}")
+    if role.min_free_gb >= (ram := m.hosts[role.host].ram_gb):
+        raise ManifestError(
+            f"{where}: min_free_gb {role.min_free_gb} can never be free on {role.host!r}, "
+            f"which has {ram} GB"
+        )
     if role.engine == EXTERNAL:
         return  # another app serves its own model there: nothing of ours to place
     model = next((a for a in m.artifacts if a.id == role.model), None)

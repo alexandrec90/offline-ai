@@ -202,6 +202,104 @@ def test_start_refuses_a_second_copy_beside_a_leftover_server(real):
     assert serve.start_script(real, real.roles["embed"]).startswith("Start-ScheduledTask")
 
 
+def test_start_checks_memory_only_for_a_role_that_says_what_it_needs(real):
+    main, embed = real.roles["main"], real.roles["embed"]
+    assert 7 < main.min_free_gb < 8, "above the 7 GB it holds, within reach on a 16 GB PC"
+    start = serve.start_script(real, main)
+    assert start.index("Alive;") < start.index("FreePhysicalMemory") < start.index("Start-Sched")
+    assert "$free -lt 7.5" in start and "free on gpu-desktop and the main model needs 7.5" in start
+    without = replace(main, min_free_gb=0)
+    assert serve.memory_script(without) == serve.memory_script(embed) == ""
+    assert "FreePhysicalMemory" not in serve.start_script(real, without)
+    assert "FreePhysicalMemory" in serve.start_script(real, replace(embed, min_free_gb=1))
+
+
+def test_only_start_checks_memory(real):
+    """`register` restarts what it has just stopped, so there is room for it."""
+    main = real.roles["main"]
+    for action in ("stop", "status", "remove"):
+        assert "FreePhysicalMemory" not in serve.control_script(real, main, action)
+    assert "FreePhysicalMemory" not in serve.register_script(real, main)
+
+
+def _stand_ins(free_kb: int, state: str, started: Path) -> str:
+    """PowerShell functions, which win over the cmdlets they are named after: no real task
+    is read or started, and the free memory is the test's."""
+    return (
+        f"function Get-CimInstance {{[pscustomobject]@{{FreePhysicalMemory=[uint64]{free_kb}}}}};"
+        f"function Get-ScheduledTask {{[pscustomobject]@{{State='{state}'}}}};"
+        f"function Start-ScheduledTask {{Set-Content -LiteralPath {remote.ps_quote(str(started))} 1}};"
+        "function Get-NetTCPConnection {};"
+    )
+
+
+GB = 1024 * 1024  # in KB, as Windows reports free memory
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+@pytest.mark.parametrize(
+    ("free_kb", "state", "need", "starts"),
+    [
+        (8 * GB, "Ready", 7.5, True),
+        (int(7.5 * GB), "Ready", 7.5, True),
+        (int(7.5 * GB) - 1, "Ready", 7.5, False),
+        (1 * GB, "Running", 7.5, True),  # its launcher is up: its own memory is what is missing
+        (1 * GB, "Ready", 0, True),  # a role without the field
+    ],
+)
+def test_start_runs_the_memory_check(real, tmp_path, free_kb, state, need, starts):
+    started = tmp_path / "started"
+    m = replace(real, store_root=str(tmp_path))
+    role = replace(real.roles["main"], min_free_gb=need)
+    script = _stand_ins(free_kb, state, started) + serve.control_script(m, role, "start")
+    out = remote.run_ps(remote.Here(), script, 60)
+    assert started.exists() is starts
+    assert ("error" not in out) is starts, out
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_a_running_server_is_never_refused_for_its_own_memory(real, tmp_path):
+    """A role at boot has no leftover check, so its server alone must skip the refusal."""
+    fake = tmp_path / "llama-server.exe"
+    shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE", fake)
+    m = replace(real, store_root=str(tmp_path))
+    role = replace(real.roles["main"], autostart=True)
+    started = tmp_path / "started"
+    script = _stand_ins(GB, "Ready", started) + serve.control_script(m, role, "start")
+    (tmp_path / "logs").mkdir()
+    with subprocess.Popen([str(fake), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL) as proc:  # noqa: S603 - this test's copy of ping
+        try:
+            Path(serve.pid_path(m, role)).write_text(f"{proc.pid}\n", encoding="utf-8")
+            assert "error" not in remote.run_ps(remote.Here(), script, 60)
+            assert started.exists()
+        finally:
+            proc.kill()
+
+
+@pytest.mark.local  # Windows PowerShell, which the CI runner has not got
+def test_the_command_prints_the_refusal_and_exits_1(cli, tmp_path, monkeypatch, capsys):
+    started = tmp_path / "started"
+    act = cli.act
+
+    def runner(argv, timeout):
+        script = base64.b64decode(argv[-1]).decode("utf-16-le")
+        script = _stand_ins(int(5.19 * GB), "Ready", started) + script
+        return remote.run_cmd([*argv[:-1], remote.encode_ps(script)], timeout)
+
+    monkeypatch.setattr(cli.socket, "gethostname", lambda: "GPU-DESKTOP")
+    monkeypatch.setattr(cli, "act", lambda m, a, roles, here: act(m, a, roles, here, runner))
+    # The real store's pid file must not decide this: point the script at an empty one.
+    m = replace(manifest.load(), store_root=str(tmp_path))
+    monkeypatch.setattr(cli.manifest, "load", lambda path: m)
+    assert cli.main(["start", "--role", "main"]) == 1
+    row = capsys.readouterr().out.splitlines()[0]
+    assert json.loads(row[row.index("{") :]) == {
+        "error": "Only 5.1 GB of memory is free on gpu-desktop and the main model needs 7.5 GB, "
+        "so it was not started; closing programs on that PC makes room."
+    }
+    assert not started.exists()
+
+
 @pytest.mark.local  # Windows PowerShell, which the CI runner has not got
 def test_the_launcher_ends_its_server_and_itself_when_asked(real, tmp_path):
     """The real launcher around a harmless program named llama-server.exe."""
@@ -266,6 +364,14 @@ def test_task_name_and_launcher_path(real):
         (lambda d: d["roles"]["main"].update(priority="Realtime"), "priority 'Realtime'"),
         (lambda d: d["roles"]["main"].update(port=80), "outside 1024-65535"),
         (lambda d: d["roles"]["main"].update(autostart="no"), "autostart must be true or false"),
+        *(
+            (
+                lambda d, bad=bad: d["roles"]["main"].update(min_free_gb=bad),
+                "min_free_gb must be a number above 0",
+            )
+            for bad in ("7", True, 0, -1, float("inf"), float("nan"))
+        ),
+        (lambda d: d["roles"]["main"].update(min_free_gb=16), "can never be free on 'hub-pc'"),
         (lambda d: d["artifact"][3].pop("version"), "needs build cuda|cpu and a version"),
         (lambda d: d["artifact"][3].update(build="cpu", hosts=["far-pc"]), "no cpu llama.cpp zip"),
     ],
@@ -275,6 +381,14 @@ def test_manifest_refuses_bad_serving_fields(mutate, message):
     mutate(data)
     with pytest.raises(manifest.ManifestError, match=message):
         manifest.parse(data)
+
+
+@pytest.mark.parametrize("good", [7, 7.5])
+def test_a_role_may_say_how_much_memory_it_needs(good):
+    data = manifest_data()
+    assert manifest.parse(data).roles["main"].min_free_gb == 0
+    data["roles"]["main"]["min_free_gb"] = good
+    assert manifest.parse(data).roles["main"].min_free_gb == good
 
 
 def test_manifest_refuses_mixed_llama_versions():
