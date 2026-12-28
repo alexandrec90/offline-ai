@@ -9,7 +9,8 @@
     python scripts/serve.py stop --role main   # also: start, remove
 
 `register` and `start` return before the model has loaded, which takes minutes; `wait` is
-the one call that ends when it has. An agent runs it in the background. `--role` and
+the one call that ends when it has. An agent runs it in the background. `start` refuses a
+role whose PC has less memory free than its `min_free_gb`. `--role` and
 `--host` narrow any action. On this PC nothing goes over SSH: `start`, `stop` and `status`
 of a role with `autostart = false` need no administrator, and the rest shows the Windows
 administrator prompt. Nothing here downloads anything:

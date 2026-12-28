@@ -119,6 +119,11 @@ priority = "BelowNormal"       # the daily-use PC: generation must not make it s
 # `fallback` meanwhile. No `yield_to`: the owner starts and stops it, and wants nothing,
 # a game included, to unload it (2026-12-24). `serve.py register` applies a change here.
 autostart = false
+# `serve.py start` refuses with less than this many GB free: the 7 it holds, and half a GB
+# for Windows and what stays open. On 2026-12-24 it was started with 5.3 GB free, which left
+# 0.4. Not more: on 2026-12-28 this PC had 4.8 GB free, and closing WSL, Docker, the
+# browsers and Claude would have given back about 3.2, so asking for 8 could refuse even then.
+min_free_gb = 7.5
 args = ["--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--parallel", "1"]
 
 [roles.fallback]
