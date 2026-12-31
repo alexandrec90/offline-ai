@@ -1,0 +1,20 @@
+id = "sports-rate-limit"
+project = "sports_betting"
+commit = "a1c2c4624aa3e4d5c1f2815d16f61d0de5f5431f"
+split = "train"
+tests = ["tests/test_thesportsdb.py"]
+prompt = '''
+`TheSportsDbClient.fetch_day` in sports_betting/providers/thesportsdb.py fails the whole run
+on an HTTP 429. Make it wait and try again.
+
+- On a 429, wait the seconds in the `Retry-After` header, or 60 when the header is missing
+  or not a number, then send the request again. Retry at most 2 times, so 3 requests in all.
+- If `Retry-After` asks for more than 180 seconds, do not wait: fail at once.
+- Call `before_request` before every attempt, retries included.
+- No other error status is retried.
+- The constructor takes a new keyword argument `sleep`, a function taking the seconds to
+  wait, `time.sleep` by default. The module already imports `time` from `datetime`, so mind
+  the name clash.
+- The `SportsDataProviderError` raised for an error status names it, like `HTTP 429` or
+  `HTTP 500`. The message must never contain the API key, which is part of the URL.
+'''

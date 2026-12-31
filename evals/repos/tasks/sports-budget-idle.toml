@@ -1,0 +1,19 @@
+id = "sports-budget-idle"
+project = "sports_betting"
+commit = "31c622c09368697fc9e66ba91c0e6e47bfe77796"
+split = "train"
+tests = ["tests/test_api_sports_collector.py", "tests/test_throttle.py"]
+prompt = '''
+The API-Sports job reads as `idle` every evening. Its first run of the day spends the daily
+request budget, and each later run that day is stopped by the budget before it sends a
+single request, yet still counts as a run where the provider returned nothing.
+
+- In sports_betting/throttle.py, give `ProviderThrottle` a public counter `let_through`,
+  starting at 0, that goes up by one for each request it lets through. A request its budget
+  refuses is not counted.
+- In sports_betting/scheduler.py, make `ApiSportsOddsJob` set the outcome's `due` to whether
+  this run sent at least one request, instead of whether any day was due.
+- In the outcome's detail, the text after `days ` stays `none due` when no day was due, and
+  becomes `none` when days were due but none was completed.
+- The counting rule changed, so raise `COUNTING_VERSION` in sports_betting/health.py to 3.
+'''

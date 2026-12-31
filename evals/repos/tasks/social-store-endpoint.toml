@@ -1,0 +1,14 @@
+id = "social-store-endpoint"
+project = "social-scraper"
+commit = "cc160beee058b64dd4ef08881b0dd78c723d84d5"
+split = "holdout"
+tests = ["tests/test_store.py"]
+prompt = '''
+When an S3 request fails, the error from `S3Store` in social_scraper/archive/store.py names
+only the bucket, which does not say which server failed.
+
+Give `S3Store` an attribute `where`: `<name> at <endpoint URL>`, with the endpoint read from
+the boto3 client's `meta.endpoint_url`, for example `s3://data-lake at http://10.0.0.5:8333`.
+When the client has no `meta` or no endpoint URL, `where` is just the store's `name`. Start
+every failure message with `where` instead of `name`. `name` itself does not change.
+'''
