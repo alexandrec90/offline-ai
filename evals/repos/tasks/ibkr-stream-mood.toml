@@ -1,0 +1,13 @@
+id = "ibkr-stream-mood"
+project = "ibkr_trader"
+commit = "f8f46c1b861ae300a09925952a13575289a86def"
+split = "train"
+tests = ["tests/test_mood.py"]
+prompt = '''
+`load_mood_panel` in src/ibkr_trader/signals/mood.py runs out of memory on a big database:
+it reads every scored news article and social post with a plain `session.execute(select(...))`,
+and the driver buffers the whole result before the first row is used.
+
+Make both reads stream in batches of 10,000 rows using SQLAlchemy's `yield_per` execution
+option, set on the select statements themselves. The panel it returns must not change.
+'''

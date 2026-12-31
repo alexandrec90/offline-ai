@@ -1,0 +1,16 @@
+id = "sports-nothing-due"
+project = "sports_betting"
+commit = "3497218120da50385673b1d1410d900b7a9b7789"
+split = "holdout"
+tests = ["tests/test_api_sports_collector.py", "tests/test_health.py"]
+prompt = '''
+The API-Sports job runs every six hours but collects each day only once, so most of its runs
+have nothing to ask the provider. The health store counts each of those as a success that
+wrote nothing, and after a few of them reports the job as idle.
+
+- In sports_betting/scheduler.py, add a boolean field `due` to `JobOutcome`, True by default.
+  `ApiSportsOddsJob` sets it to False when it had no day due when the run started.
+- In sports_betting/health.py, a successful run that added nothing and was not due must leave
+  `writeless_successes` as it is: neither raised nor reset. It still counts as a success for
+  everything else.
+'''

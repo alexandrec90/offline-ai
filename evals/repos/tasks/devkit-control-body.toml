@@ -1,0 +1,21 @@
+id = "devkit-control-body"
+project = "devkit"
+commit = "22e698f14d8a88c6c4e959b691b1baabf22123ef"
+split = "holdout"
+tests = ["tests/test_dashboard_controls.py"]
+prompt = '''
+In scripts/devkit_dashboard.py, `do_POST` can refuse a request (404, 403, 503) before it
+has read the request's body. The socket then closes with unread bytes, and Windows resets
+the connection before the client sees the refusal.
+
+Read the body before sending any answer, refusals included. Put the reading in a
+module-level function `control_body(length_said: str, stream) -> bytes | None`, where
+`length_said` is the Content-Length header's text:
+
+- it returns the body when the length is at most `CONTROL_BODY_LIMIT` (0 gives `b""`);
+- it returns None when the length is not a number or is negative, reading nothing;
+- it returns None when the length is over `CONTROL_BODY_LIMIT`, but still reads and throws
+  away the body, up to a new constant `CONTROL_DRAIN_LIMIT` of 1024 * 1024 bytes.
+
+`do_POST` answers 400 as it does today when the body is None.
+'''

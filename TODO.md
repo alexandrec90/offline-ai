@@ -20,6 +20,9 @@
 - [x] Offline supplies (design + dry run): pip/npm mirrors, git bare mirrors, Kiwix/DevDocs, installer cache
 - [ ] Fetch the offline supplies: `scripts/mirror_*.py --go` or `--schedule 01:00`, about 3.4 GB in all
 - [ ] Serve `mirror\npm` (version lists as well as tarballs), so `npm install` and OpenCode work offline
+- [x] `scripts/repo-eval.py`: real past changes as tasks, Claude as judge and note writer
+- [ ] First `repo-eval.py run --go` on `main`; replace tasks it always or never passes, then `tune`
+- [ ] Once `tune` has kept notes, give them to the real clients (`offline_ai/clients.py`)
 - [x] `scripts/healthcheck.py` with the network off
 - [x] `RUNBOOK.md`
 - [ ] Find out whether a PC restarted with no internet still reaches the others. Tailscale caches its network map only with the `cache-network-maps` node attribute in the tailnet policy, which was off on 2026-12-15; its docs do not cover a LAN with no internet at all

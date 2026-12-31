@@ -1,0 +1,16 @@
+id = "ibkr-timescale-cap"
+project = "ibkr_trader"
+commit = "25a9da439efd573c14b1c75e795fc5f8c7912d4b"
+split = "train"
+tests = ["tests/test_db_session.py"]
+prompt = '''
+Long history backfills fail with "tuple decompression limit exceeded by operation (current
+limit: 100000)". Lift that TimescaleDB limit for every connection the app opens.
+
+In src/ibkr_trader/db/session.py, add `engine_kwargs(url) -> dict`, which takes a SQLAlchemy
+`URL` and returns the keyword arguments for `create_engine`. It always holds
+`pool_pre_ping=True`. For a PostgreSQL URL it also holds `connect_args` with an `options`
+string that sets `timescaledb.max_tuples_decompressed_per_dml_transaction=0` (libpq's
+`-c name=value` form). For any other database there is no `connect_args` key. Make
+`get_engine` use it.
+'''
