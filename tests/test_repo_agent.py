@@ -33,7 +33,12 @@ STEP = event("step_finish", tokens={"output": 7})
 def test_a_label_changes_with_whatever_could_change_a_result():
     same = setup().label()
     assert same == setup().label() and same.startswith("m1-")
-    others = [setup(notes="Be brief."), setup(project_md=False), setup(context=1), setup(model="m2")]
+    others = [
+        setup(notes="Be brief."),
+        setup(project_md=False),
+        setup(context=1),
+        setup(model="m2"),
+    ]
     assert len({same, *(o.label() for o in others)}) == 5
 
 

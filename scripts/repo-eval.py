@@ -188,9 +188,7 @@ def require_server(setup: repo_agent.Setup, key: str) -> None:
         raise evals.EvalError(f"no model server answers at {setup.target.url}.{hint}")
 
 
-def print_plan(
-    setup: repo_agent.Setup, tasks: Sequence[repo_tasks.RepoTask], repeats: int
-) -> None:
+def print_plan(setup: repo_agent.Setup, tasks: Sequence[repo_tasks.RepoTask], repeats: int) -> None:
     for task in tasks:
         print(f"  {task.id:24} {task.split:8} {task.commit[:10]}")
     words = len(setup.notes.split())

@@ -70,7 +70,9 @@ def test_claude_missing_is_said_plainly(tmp_path, monkeypatch):
 
 
 def test_judge_sends_the_request_both_diffs_and_the_transcript():
-    attempt = Attempt("app-double", 1, "failed", patch="+bad", tests="1 failed", transcript="> read")
+    attempt = Attempt(
+        "app-double", 1, "failed", patch="+bad", tests="1 failed", transcript="> read"
+    )
     sent = {}
 
     def ask(system, prompt, schema):
