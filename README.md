@@ -55,12 +55,7 @@ offline_ai/              stdlib-only runtime (runs on a PC with Python and nothi
   healthcheck.py         does each server, the router and each client config answer?
   mirror_check.py        does each mirror install one small package, or clone?
   evals.py               the quick coding eval: tasks, sandboxed checks, targets, summary
-  repo_tasks.py          the repo eval's projects and tasks, and the search for more
-  repo_trees.py          its throwaway checkouts, and the hidden tests that grade them
-  repo_agent.py          one attempt: OpenCode, fenced in, driving a model
-  repo_tuning.py         Claude as judge and note writer; when a rewrite is kept
 evals/tasks/             the eval's tasks, each with a prompt, a check and a reference answer
-evals/repos/             the repo eval's projects.toml, its tasks, and the tuned notes.md
 scripts/
   fetch.py               dry run by default; --go downloads; --schedule registers a nightly task
   verify.py              this PC, --host, --all-hosts, --hub
@@ -70,7 +65,6 @@ scripts/
   mirror_*.py            pip, npm, git, docs, installers: dry run by default; --go fetches
   healthcheck.py         every installed piece: ok, fail or not-yet-installed; works unplugged
   eval.py                dry run by default; --go scores a model on evals/tasks, --against another
-  repo-eval.py           find | check | run | judge | tune: a model on real past changes
 tests/                   pytest, one file per module
 ```
 
@@ -271,40 +265,6 @@ A model earns a role by beating today's on the same small tasks, not by its mode
    `python scripts/serve.py register --role main`.
 5. **Register it everywhere:** `python scripts/router.py install` and
    `python scripts/healthcheck.py`. Clients need nothing: they ask for `chat`.
-
-## Scoring a model on your own projects
-
-`scripts/repo-eval.py` replays real merged changes from devkit, ibkr_trader, sports_betting
-and social-scraper. The model works through OpenCode in a throwaway copy of the project as
-it was before the change, and the change's own tests, which it never sees, decide.
-
-```bash
-npm install --prefix C:\offline-ai\repo-eval\opencode opencode-ai@1.19.6   # once
-python scripts/repo-eval.py check                  # are the tasks sound? needs no model
-python scripts/serve.py start --role main
-python scripts/repo-eval.py run --go               # every task 3 times
-python scripts/repo-eval.py judge                  # Claude names each failure's cause
-python scripts/repo-eval.py tune --go --rounds 2   # Claude rewrites the notes, keeps gains
-python scripts/repo-eval.py find ibkr_trader       # past commits that could be new tasks
-```
-
-- **It asks `main` directly,** never the router, whose failover would score another model.
-  `--role` or `--url`/`--model` picks another server.
-- **It resumes.** Finished attempts stay in `C:\offline-ai\repo-eval\results`, keyed by the
-  model, the notes and the task, so a stopped run goes on where it was. `--max-hours 8` stops
-  it in the morning. The PC is kept awake while it runs. It does not notice other changes to
-  a server, such as its sampling flags: delete that model's results folder after one.
-- **The notes** are the markdown the model reads first, `evals/repos/notes.md`. `tune` shows
-  Claude the failed `train` attempts only, and writes its rewrite there when it passes more
-  `train` attempts and no fewer `holdout` ones. It prints how often luck alone gives a gain
-  that big; with few tasks, that is often. `--no-project-md` hides each project's own
-  `CLAUDE.md`, to see whether that helps or only fills the window.
-- **The model is fenced, not sandboxed.** It can edit inside the copy and run pytest there,
-  and nothing else; but pytest runs the code it wrote, as you.
-- **A new task** is a file in `evals/repos/tasks/`: a commit, its test files and a request.
-  Name every function, option and message those tests look for, then run `check --task <id>`.
-
-Results go to `logs/repo-eval.json`.
 
 ## Coding clients
 
